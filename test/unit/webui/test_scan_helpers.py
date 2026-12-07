@@ -29,6 +29,7 @@ from plantimager.webui.scan import (
     prepare_scan,
     rebuild_cameras,
     run_scan,
+    _should_run_scan,
     toggle_path_rows,
     validate_toml_textarea,
 )
@@ -450,6 +451,21 @@ class TestTimelapseSectionPreserved(unittest.TestCase):
         self.assertIn("timelapse", cfg)
         self.assertEqual(cfg["timelapse"]["mode"], "interval")
         self.assertIn("picamera", cfg)
+
+
+class TestScanTrigger(unittest.TestCase):
+    """A background scan must only run for the job that armed it."""
+
+    def test_matching_token_runs(self):
+        self.assertTrue(_should_run_scan("3", 3))
+
+    def test_missing_or_mismatched_token_is_stale(self):
+        self.assertFalse(_should_run_scan("", 3))
+        self.assertFalse(_should_run_scan("2", 3))
+        self.assertFalse(_should_run_scan(None, 0))
+
+    def test_dash_no_update_is_not_a_token(self):
+        self.assertFalse(_should_run_scan(no_update, 3))
 
 
 if __name__ == "__main__":

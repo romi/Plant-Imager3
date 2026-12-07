@@ -160,6 +160,15 @@ def _tooltip(spec: dict) -> str:
     return " | ".join(lines)
 
 
+def _should_run_scan(armed, job_id) -> bool:
+    """Whether a background trigger matches the token that armed it.
+
+    Dash re-dispatches background callbacks on page load with null values
+    (plotly/dash#2911), so an empty or mismatched token marks a stale trigger.
+    """
+    return str(job_id or 0) == (armed or "")
+
+
 def _path_form() -> html.Div:
     """Build the path configuration form: class dropdown (1/3) + kwargs menu (2/3).
 
@@ -1794,10 +1803,7 @@ def run_scan(set_progress, scan_job_id: int, armed: str, url: str, port: str, pr
     logger.debug(f"run_scan entry: trigger={_trigger_props()} job_id={scan_job_id} "
                  f"armed={armed!r} cfg={bool(cfg)} dataset={dataset_name!r} api_token={bool(api_token)}")
 
-    if str(scan_job_id or 0) != (armed or ""):
-        # Silent no_update: Dash dispatches this background callback on page
-        # load with null values even when prevent_initial_call is set
-        # (plotly/dash#2911), so a refused trigger must not paint the UI.
+    if not _should_run_scan(armed, scan_job_id):
         return (no_update, no_update, no_update)
 
     if not api_token:
