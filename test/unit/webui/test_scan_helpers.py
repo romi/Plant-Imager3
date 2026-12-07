@@ -467,6 +467,17 @@ class TestScanTrigger(unittest.TestCase):
     def test_dash_no_update_is_not_a_token(self):
         self.assertFalse(_should_run_scan(no_update, 3))
 
+    def test_stale_reload_never_contacts_controller(self):
+        """A restored job id without an arm token must not start hardware work."""
+        from unittest.mock import patch
+        with patch("plantimager.webui.scan.RPCController") as controller_cls:
+            response, output, armed = run_scan(
+                None, 7, "", "host", "1", "", False, "token", "a = 1", "ds")
+        self.assertIs(response, no_update)
+        self.assertIs(output, no_update)
+        self.assertIs(armed, no_update)
+        controller_cls.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()
