@@ -478,23 +478,19 @@ class Scan(QObject):
             scan_metadata = dict(scan_metadata)
             scan_metadata["timelapse"] = tl_meta
 
-        # Create the scan on the remote database
+        # Abort before any motion or capture if the dataset cannot be created:
+        # continuing would write into a scan the database does not contain.
         try:
             self.db_client.create_scan(self.scan_id, metadata=scan_metadata)
-        except RequestException as e:
-            logger.error(f"{e}")
-        except ValueError as e:
-            logger.error(f"{e}")
-            logger.error(f"Scan {self.scan_id} already exists in plantdb")
+        except (RequestException, ValueError) as e:
+            raise RuntimeError(f"Could not create scan {self.scan_id}: {e}") from e
 
-        # Create the image fileset on the remote database
         try:
             self.db_client.create_fileset(self.fileset, self.scan_id)
-        except RequestException as e:
-            logger.error(f"{e}")
-        except ValueError as e:
-            logger.error(f"{e}")
-            logger.error(f"Fileset {self.fileset} already exists for scan {self.scan_id}")
+        except (RequestException, ValueError) as e:
+            raise RuntimeError(
+                f"Could not create fileset {self.fileset} for scan {self.scan_id}: {e}"
+            ) from e
 
         # Execute the scan using a thread pool for parallel image capture
         with ThreadPoolExecutor(max_workers=4) as executor:

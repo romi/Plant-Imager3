@@ -11,6 +11,7 @@ from concurrent.futures import Future
 
 import objgraph
 import zmq
+from requests.exceptions import RequestException
 from plantdb.client.plantdb_client import PlantDBClient
 
 from plantimager.controller.camera.PiCameraComm import PiCameraComm, CameraStates
@@ -233,6 +234,21 @@ class TestScanUnit(unittest.TestCase):
         # ---- Verify that after the scan the arm was parked via reset_pos ------
         # (Scan.scan() ends with cnc.reset_pos(), not a hardcoded moveto)
         self.mock_cnc.reset_pos.assert_called_once()
+
+    def test_create_scan_failure_aborts_before_motion(self):
+        self.mock_plantdb_client.create_scan.side_effect = RequestException("db down")
+        with self.assertRaisesRegex(RuntimeError, "Could not create scan test_scan_001"):
+            self.scan.scan()
+        self.mock_plantdb_client.create_fileset.assert_not_called()
+        self.mock_cnc.moveto.assert_not_called()
+        self.mock_plantdb_client.update_scan_metadata.assert_not_called()
+
+    def test_create_fileset_failure_aborts_before_motion(self):
+        self.mock_plantdb_client.create_fileset.side_effect = ValueError("already exists")
+        with self.assertRaisesRegex(RuntimeError, "Could not create fileset images"):
+            self.scan.scan()
+        self.mock_cnc.moveto.assert_not_called()
+        self.mock_plantdb_client.update_scan_metadata.assert_not_called()
 
     # ------------------------------------------------------------------
     def test_hw_metadata_from_constant_without_config_hardware(self):

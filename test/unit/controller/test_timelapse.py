@@ -502,6 +502,33 @@ def test_scan_failure_skip_records_and_advances(fake_timers, tmp_xdg, mock_gpio,
         assert tl.scans[0].scan_id == "tl-fail"
 
 
+def test_dataset_creation_abort_is_recorded_as_failed_scan(fake_timers, tmp_xdg, mock_gpio, mock_plantdb, qtbot):
+    # Scan.scan() now raises when create_scan fails; the slot must record the
+    # abort as a failed ScanRecord instead of continuing into capture.
+    def fail_ctor(*a, **kw):
+        inst = MagicMock()
+        inst.scan.side_effect = RuntimeError(f"Could not create scan {kw.get('scan_id')}: db down")
+        return inst
+
+    with patch("plantimager.controller.scanner.timelapse.Scan", side_effect=fail_ctor):
+        cfg = minimal_config(mode="interval", interval=60, n_shots=1, grace_period=120)
+        from plantimager.controller.scanner.powermanager import PowerManager
+        from plantimager.controller.scanner.dummy_cnc import DummyCNC
+        pm = PowerManager(warmup_period=30)
+        pm.cnc = DummyCNC()
+        tl = TimeLapse(db_url="http://dummy", cameras=[], path=[], timelapse_name="tl-abort", config=cfg, power_manager=pm)
+        tl.schedule_times = [datetime.datetime.now(timezone.utc) - datetime.timedelta(seconds=5)]
+        tl.next_idx = 0
+        tl.state = TimeLapseState.SCHEDULED
+        assert tl._cnc_ready()
+        with qtbot.waitSignal(tl.errorOccurred, timeout=1000) as blocker:
+            tl.scan(0)
+        assert "Could not create scan" in blocker.args[0]
+        assert len(tl.scans) == 1
+        assert tl.scans[0].status == "failed"
+        assert tl.scans[0].scan_id == "tl-abort"
+
+
 def test_scan_failure_fail_timelapse_goes_terminal(fake_timers, tmp_xdg, mock_gpio, mock_plantdb, qtbot):
     def fail_ctor(*a, **kw):
         inst = MagicMock()
