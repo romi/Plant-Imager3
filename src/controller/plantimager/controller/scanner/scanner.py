@@ -34,6 +34,7 @@ Usage Examples:
 """
 
 import importlib
+import logging
 import time
 import datetime
 from datetime import timezone
@@ -86,7 +87,7 @@ def require_manual(func):
 QML_IMPORT_NAME = "PlantImagerApp.Scanner"
 QML_IMPORT_MAJOR_VERSION = 1
 
-logger = create_logger(__name__)
+logger = create_logger(__name__, level=logging.INFO)
 
 
 @QmlElement
@@ -395,6 +396,7 @@ class Scanner(QObject):
 
     def _configure_cameras(self, cameras: list[PiCameraComm]):
         """Configure the cameras for scanning."""
+        logger.debug(f"Config cameras: {cameras}")
         for camera in cameras:
             if camera.name in self.config:
                 res = self.config[camera.name]["res_x"], self.config[camera.name]["res_y"]
@@ -480,7 +482,9 @@ class Scanner(QObject):
         Raises
         ------
         RuntimeError
-            If any required component is missing.
+            If any required component is missing, or if the scan or
+            fileset cannot be created (e.g. duplicate dataset name):
+            nothing moves and no image is captured in that case.
         """
         if not self.config: raise RuntimeError("Config not set for scan")
         if not self.scan_path: raise RuntimeError("Path not set for scan")
@@ -859,6 +863,18 @@ class Scanner(QObject):
             else:
                 setattr(target_pose, attr, getattr(x, attr))
         return target_pose
+
+    def _abort_scan(self, message: str) -> None:
+        """Stop a scan before any motion, surfacing ``message`` to RPC.
+
+        Clears the in-progress flag (so the UI re-enables) and raises:
+        the RPC layer converts it to a ``NoResult`` whose traceback the
+        WebUI shows in ``scan-output``.
+        """
+        self._scan_in_progress = False
+        self.scanInProgressChanged.emit(self.scan_in_progress)
+        logger.error(message)
+        raise RuntimeError(message)
 
     @Slot(float, float, float)
     @require_manual
