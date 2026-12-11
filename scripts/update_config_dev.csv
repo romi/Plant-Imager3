@@ -12,5 +12,7 @@ ssh://romi@picamera2.biologie.ens-lyon.fr/home/romi/Plant-Imager3, develop, src/
 post:
 ssh://romi@plant-imager.biologie.ens-lyon.fr/home/romi, systemctl --user restart plant-imager-app.service
 ssh://romi@plant-imager.biologie.ens-lyon.fr/home/romi, systemctl --user restart plant-imager-webui.service
-ssh://romi@picamera1.biologie.ens-lyon.fr/home/romi, systemctl --user restart picamera-server.service
-ssh://romi@picamera2.biologie.ens-lyon.fr/home/romi, systemctl --user restart picamera-server.service
+ssh://romi@picamera1.biologie.ens-lyon.fr/home/romi, sudo systemctl restart picamera-server.service
+ssh://romi@picamera1.biologie.ens-lyon.fr/home/romi, sudo systemctl restart picamera-mqtt-agent.service
+ssh://romi@picamera2.biologie.ens-lyon.fr/home/romi, sudo systemctl restart picamera-server.service
+ssh://romi@picamera2.biologie.ens-lyon.fr/home/romi, sudo systemctl restart picamera-mqtt-agent.service
