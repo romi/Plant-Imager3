@@ -32,7 +32,9 @@ Run the `remote_services.py` / `system_updater.py` commands from the
 
 - **A — public HTTPS (production-like):** `https://mellitus.biologie.ens-lyon.fr/webui/`
   (mellitus reverse-proxies the controller). If Playwright reports a TLS error,
-  it's the seuil cert — enable ignoreHTTPSErrors for this run only.
+  it's the seuil cert — enable ignoreHTTPSErrors for this run only. If `curl`
+  from the dev machine gets `Connection refused` on 443, the proxy is unreachable
+  from here — use B.
 - **B — SSH tunnel (test-data runs):**
   ```bash
   ssh -N -T -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 \
@@ -55,10 +57,13 @@ fsdb_rest_api --host localhost --port <LOCAL_PORT> --test ...
 ssh -N -T -R <REMOTE_PORT>:localhost:<LOCAL_PORT> romi@plant-imager.biologie.ens-lyon.fr &
 ```
 
-**Confirm the live endpoint before trusting it:** `status` prints each unit's
-`ExecStart`; if the running webui still points at mellitus, stop the unit and
-run the webui manually with `--plantdb-host localhost --plantdb-port <REMOTE_PORT>`
-for the test, then restore the unit afterward.
+**Point the WebUI at the tunnel:** open the PlantDB modal from the navbar
+(`#plantdb-cfg-button`), set hostname `localhost`, port `<REMOTE_PORT>`, empty
+prefix and SSL off, then **Test connexion** (the modal auto-closes on success)
+and **Load datasets**. The navbar badge shows the scan count. This config is
+persisted server-side and survives a webui restart — no need to stop the unit or
+run it manually. The modal defaults to HTTP even when the unit's `ExecStart`
+has `--plantdb-ssl True`, so set SSL explicitly to match your tunnel.
 
 ## 2. Safety rails (real hardware, non-negotiable)
 
@@ -94,7 +99,9 @@ for the test, then restore the unit afterward.
   in draft. Preview must not change server state — assert via journal.
 - **T2 — motion (explicit consent only):** Configure + Start a *short* interval
   with advanced `on_scan_failed = fail_timelapse`, observe the first scan, then
-  Cancel. Distinctive dataset base per run (`deploy_<YYYYMMDD>`).
+  Cancel. Distinctive dataset base per run (`deploy_<YYYYMMDD>`). The app names
+  the resulting scans `<base>_<idx>` — a base already ending in `_1` does not
+  increment to `_2`.
 
 ## 5. The loop (act → observe → record)
 
@@ -107,6 +114,12 @@ for the test, then restore the unit afterward.
 
 A UI assertion with no matching journal signal is not a pass — the two
 surfaces must agree.
+
+Start requires an active PlanDB login (navbar avatar), otherwise the Start
+callback returns without arming the timelapse. A Cancel issued during an
+in-flight scan takes effect once that scan ends; the WebUI status can stay
+stale (ZMQError in status polling) — reload the page and confirm IDLE on both
+surfaces.
 
 ## 6. Log triage subagent (context discipline)
 
