@@ -1,0 +1,17 @@
+[Unit]
+Description=Plant-Imager v3 GPIO daemon
+After=network.target
+
+[Service]
+Type=simple
+User=root
+ExecStart=/home/romi/miniconda3/envs/plant-imager/bin/python -m plantimager.controller.gpio.gpio_server
+KillSignal=SIGINT
+RestartKillSignal=SIGINT
+TimeoutStopSec=5
+FinalKillSignal=SIGKILL
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
