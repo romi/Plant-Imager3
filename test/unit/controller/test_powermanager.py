@@ -33,13 +33,11 @@ class FakeTimer:
 
 class PowerManagerTest(unittest.TestCase):
     def setUp(self):
-        self.gpio_setup_patcher = patch('plantimager.controller.scanner.powermanager.gpio.setup')
-        self.gpio_write_patcher = patch('plantimager.controller.scanner.powermanager.gpio.write')
+        self.gpio_patcher = patch('plantimager.controller.scanner.powermanager.GPIOProxy')
         self.cnc_patcher = patch('plantimager.controller.scanner.powermanager.CNC')
         self.qtimer_patcher = patch('plantimager.controller.scanner.powermanager.QTimer', side_effect=FakeTimer)
 
-        self.mock_gpio_setup = self.gpio_setup_patcher.start()
-        self.mock_gpio_write = self.gpio_write_patcher.start()
+        self.mock_gpio = self.gpio_patcher.start()
         self.mock_cnc_class = self.cnc_patcher.start()
         self.mock_qtimer = self.qtimer_patcher.start()
 
@@ -159,6 +157,16 @@ class PowerManagerTest(unittest.TestCase):
         self.pm.cnc = MagicMock()
         self.pm._on_warmup_timer()
         self.assertEqual(self.pm.mode, PowerManagerMode.SCAN)
+
+    def test_daemon_down_degrades_to_no_gpio(self):
+        self.gpio_patcher.stop()
+        with patch('plantimager.controller.scanner.powermanager.GPIOProxy',
+                   side_effect=TimeoutError("Failed to get inventory.")):
+            pm = PowerManager(warmup_period=60.0)
+        self.assertFalse(pm._gpio_available)
+        self.assertIsNone(pm._gpio)
+        pm._apply_lights(PowerManagerMode.SCAN)
+        pm._set_cnc_power(True)
 
 
 if __name__ == '__main__':

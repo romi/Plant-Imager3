@@ -79,8 +79,7 @@ def fake_timers(monkeypatch):
 # 1. Store roundtrip with real TimeLapse + PowerManager (no DB)
 # ---------------------------------------------------------------------------
 def test_store_roundtrip_with_real_timelapse(tmp_xdg, fake_timers):
-    with patch("plantimager.controller.scanner.powermanager.gpio.setup"), \
-         patch("plantimager.controller.scanner.powermanager.gpio.write"), \
+    with patch("plantimager.controller.scanner.powermanager.GPIOProxy"), \
          patch("plantimager.controller.scanner.timelapse.PlantDBClient"):
         from plantimager.controller.scanner.dummy_cnc import DummyCNC
         cfg = _minimal_config(mode="interval", interval=60, n_shots=2)
@@ -105,8 +104,7 @@ def test_store_roundtrip_with_real_timelapse(tmp_xdg, fake_timers):
 # 2. Skip two missed then run third (freezegun + store)
 # ---------------------------------------------------------------------------
 def test_skip_two_missed_then_run(tmp_xdg, fake_timers):
-    with patch("plantimager.controller.scanner.powermanager.gpio.setup"), \
-         patch("plantimager.controller.scanner.powermanager.gpio.write"), \
+    with patch("plantimager.controller.scanner.powermanager.GPIOProxy"), \
          patch("plantimager.controller.scanner.timelapse.PlantDBClient"), \
          patch("plantimager.controller.scanner.timelapse.Scan") as MockScan:
         MockScan.return_value.scan.return_value = None
@@ -135,8 +133,7 @@ def test_skip_two_missed_then_run(tmp_xdg, fake_timers):
 # 3. Power AUTO vs SCAN
 # ---------------------------------------------------------------------------
 def test_power_auto_vs_scan(tmp_xdg, fake_timers):
-    with patch("plantimager.controller.scanner.powermanager.gpio.setup"), \
-         patch("plantimager.controller.scanner.powermanager.gpio.write"), \
+    with patch("plantimager.controller.scanner.powermanager.GPIOProxy"), \
          patch("plantimager.controller.scanner.timelapse.PlantDBClient"):
         from plantimager.controller.scanner.dummy_cnc import DummyCNC
         cfg_far = _minimal_config(mode="interval", interval=3600, n_shots=1, grace_period=10, standby_threshold_sec=60, warmup_period=5)
@@ -169,8 +166,7 @@ def test_power_auto_vs_scan(tmp_xdg, fake_timers):
 # 4. Deterministic id + persist (via mocked Scan) — also checks FSDB-safe
 # ---------------------------------------------------------------------------
 def test_deterministic_id_and_persist(tmp_xdg, fake_timers):
-    with patch("plantimager.controller.scanner.powermanager.gpio.setup"), \
-         patch("plantimager.controller.scanner.powermanager.gpio.write"), \
+    with patch("plantimager.controller.scanner.powermanager.GPIOProxy"), \
          patch("plantimager.controller.scanner.timelapse.PlantDBClient"):
         def fake_scan_ctor(cnc, db_client, cameras, path, scan_id, config, parent=None):
             inst = MagicMock()
@@ -210,8 +206,7 @@ def test_deterministic_id_and_persist(tmp_xdg, fake_timers):
 # 5. Resume after restart (new process simulation)
 # ---------------------------------------------------------------------------
 def test_resume_after_restart(tmp_xdg, fake_timers):
-    with patch("plantimager.controller.scanner.powermanager.gpio.setup"), \
-         patch("plantimager.controller.scanner.powermanager.gpio.write"), \
+    with patch("plantimager.controller.scanner.powermanager.GPIOProxy"), \
          patch("plantimager.controller.scanner.timelapse.PlantDBClient"), \
          patch("plantimager.controller.scanner.timelapse.Scan") as MockScan:
         MockScan.return_value.scan.return_value = None
@@ -275,8 +270,7 @@ def test_live_db_timelapse_creates_scans(tmp_xdg):
         from plantimager.controller.scanner.path import Circle
 
         # need gpio mock still? PowerManager will try gpio.setup — patch before import? we patch at runtime
-        with patch("plantimager.controller.scanner.powermanager.gpio.setup"), \
-             patch("plantimager.controller.scanner.powermanager.gpio.write"), \
+        with patch("plantimager.controller.scanner.powermanager.GPIOProxy"), \
              patch("plantimager.controller.scanner.timelapse.QTimer", FakeTimer), \
              patch("plantimager.controller.scanner.powermanager.QTimer", FakeTimer):
             # small fake camera

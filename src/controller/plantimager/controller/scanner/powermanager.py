@@ -12,10 +12,11 @@ from functools import update_wrapper
 import threading
 
 import serial
+import zmq
 from PySide6.QtCore import QObject, Signal, Slot, Property, QTimer
-import gpio
 
 from plantimager.commons.logging import create_logger
+from plantimager.controller.gpio import GPIOProxy, LOW, OUT
 from plantimager.controller.scanner.dummy_cnc import DummyCNC
 from plantimager.controller.scanner.grbl import CNC
 from plantimager.controller.scanner.hal import AbstractCNC
@@ -152,15 +153,20 @@ class PowerManager(QObject):
         """
         super().__init__(parent)
         self._gpio_available = True
+        gpio_context = zmq.Context()
         try:
-            gpio.setup(
+            self._gpio = GPIOProxy(gpio_context, timeout=500)
+            self._gpio.setup(
                 (GPIO_CNC_PIN, GPIO_LIGHTS_PIN, GPIO_GROWTH_LIGHTS_PIN),
-                mode=gpio.OUT,
-                initial=gpio.LOW
+                mode=OUT,
+                initial=LOW
             )
-        except OSError as exc:
+        except (TimeoutError, OSError, RuntimeError) as exc:
             logger.warning(f"GPIO unavailable ({exc}); running without hardware GPIO")
             self._gpio_available = False
+            self._gpio = None
+        if not self._gpio_available:
+            gpio_context.term()
         self._allow_dummy: bool = _allow_dummy_cnc(allow_dummy)
         self.cnc: AbstractCNC | None = None
         self._connecting: bool = False
@@ -336,11 +342,11 @@ class PowerManager(QObject):
             return
         try:
             if mode == PowerManagerMode.AUTO:
-                gpio.write(GPIO_LIGHTS_PIN, False)
-                gpio.write(GPIO_GROWTH_LIGHTS_PIN, True)
+                self._gpio.set_pin(GPIO_LIGHTS_PIN, False)
+                self._gpio.set_pin(GPIO_GROWTH_LIGHTS_PIN, True)
             else:  # SCAN / MANUAL powered
-                gpio.write(GPIO_LIGHTS_PIN, True)
-                gpio.write(GPIO_GROWTH_LIGHTS_PIN, False)
+                self._gpio.set_pin(GPIO_LIGHTS_PIN, True)
+                self._gpio.set_pin(GPIO_GROWTH_LIGHTS_PIN, False)
         except (OSError, RuntimeError) as exc:
             logger.warning(f"GPIO write failed in _apply_lights: {exc}")
 
@@ -348,7 +354,7 @@ class PowerManager(QObject):
         if not getattr(self, "_gpio_available", True):
             return
         try:
-            gpio.write(GPIO_CNC_PIN, on)
+            self._gpio.set_pin(GPIO_CNC_PIN, on)
         except (OSError, RuntimeError) as exc:
             logger.warning(f"GPIO write failed in _set_cnc_power: {exc}")
 

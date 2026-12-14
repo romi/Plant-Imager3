@@ -95,8 +95,7 @@ def tmp_xdg(tmp_path, monkeypatch):
 
 @pytest.fixture
 def mock_gpio():
-    with patch("plantimager.controller.scanner.powermanager.gpio.setup"), \
-         patch("plantimager.controller.scanner.powermanager.gpio.write"):
+    with patch("plantimager.controller.scanner.powermanager.GPIOProxy"):
         yield
 
 

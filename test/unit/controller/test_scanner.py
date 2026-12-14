@@ -42,8 +42,7 @@ def scanner(monkeypatch, tmp_path):
     # a leaked SCHEDULED file would otherwise trigger resume on next boot.
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
     # Patch GPIO so a real PowerManager can be constructed safely.
-    with patch("plantimager.controller.scanner.powermanager.gpio.setup"), \
-         patch("plantimager.controller.scanner.powermanager.gpio.write"):
+    with patch("plantimager.controller.scanner.powermanager.GPIOProxy"):
         yield Scanner()
 
 
@@ -352,8 +351,7 @@ def _resume_store(state="scheduled", next_idx=0, current_idx=0, on_scan_failed="
 @pytest.fixture
 def resume_env(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
-    with patch("plantimager.controller.scanner.powermanager.gpio.setup"), \
-         patch("plantimager.controller.scanner.powermanager.gpio.write"), \
+    with patch("plantimager.controller.scanner.powermanager.GPIOProxy"), \
          patch("plantimager.controller.scanner.scanner.PlantDBClient") as mock_client:
         yield mock_client
 
