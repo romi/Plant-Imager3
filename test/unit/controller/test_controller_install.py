@@ -16,6 +16,15 @@ class TestRenderUnits(unittest.TestCase):
             "ExecStart=/home/romi/venv/bin/plant-imager-controller-app", out)
         self.assertNotIn("/home/romi/miniconda3", out)
 
+    def test_gpio_exec_start_uses_current_interpreter(self):
+        with mock.patch.object(controller_install.sys, "executable",
+                               "/opt/plant-imager/bin/python"):
+            out = controller_install.render_gpio_unit()
+        self.assertIn(
+            "ExecStart=/opt/plant-imager/bin/python -m "
+            "plantimager.controller.gpio.gpio_server", out)
+        self.assertNotIn("/home/romi/miniconda3", out)
+
 
 class TestDryRun(unittest.TestCase):
     def test_install_dry_run_touches_nothing(self):
@@ -30,6 +39,8 @@ class TestDryRun(unittest.TestCase):
         out = buf.getvalue()
         self.assertIn(
             "write /home/romi/.config/systemd/user/plant-imager-app.service", out)
+        self.assertIn(
+            "write /etc/systemd/system/plant-imager-gpio.service", out)
         self.assertNotIn("plant-imager-webui.service", out)
 
     def test_remove_dry_run(self):
