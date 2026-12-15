@@ -11,7 +11,10 @@ from dash import no_update
 from dash.exceptions import PreventUpdate
 
 from plantimager.webui.scan import (
+    CAM_FIELDS,
     FORBIDDEN_CHAR,
+    MAX_CAMERAS,
+    NON_CAMERA_SECTIONS,
     _bio_field_id,
     _dump,
     _free_camera_name,
@@ -21,10 +24,13 @@ from plantimager.webui.scan import (
     check_dataset_name_uniqueness,
     handle_config_upload,
     is_valid_dataset_name,
+    populate_cameras,
     populate_path,
     prepare_scan,
-    toggle_path_rows,
+    rebuild_cameras,
     run_scan,
+    _should_run_scan,
+    toggle_path_rows,
     validate_toml_textarea,
 )
 
@@ -195,11 +201,11 @@ class TestScanArmGate(unittest.TestCase):
             with self.subTest(n_clicks=n_clicks):
                 with self.assertRaises(PreventUpdate):
                     prepare_scan(n_clicks, "host", "1", "", False,
-                                 "access", "refresh", "user", "ds", 0)
+                                 "access", "refresh", "user", "ds", 0, False, "")
 
     def test_failed_prepare_leaves_disarmed_seven_tuple(self):
         result = prepare_scan(
-            1, "host", "1", "", False, "access", "refresh", "", "ds", 3)
+            1, "host", "1", "", False, "access", "refresh", "", "ds", 3, False, "")
         self.assertEqual(len(result), 7)
         self.assertEqual(result[3], 3)
         self.assertEqual(result[4], "")
@@ -402,6 +408,75 @@ class TestEncodingRoundTrip(unittest.TestCase):
         scanner.configure_scan(cfg)
         self.assertEqual(mock_camera.encoding, "png")
 
+
+
+def _cfg_with_timelapse():
+    import toml as toml_lib
+    return toml_lib.dumps({
+        "ScanPath": {"class_name": "Circle", "kwargs": {"radius": 100, "n_points": 4}},
+        "picamera": {"res_x": 2000, "res_y": 1500, "encoding": "jpeg",
+                     "offset": {"x": 0, "y": 0, "z": 0, "pan": 0, "tilt": 0}, "config": {}},
+        "timelapse": {"mode": "interval", "interval": "30s", "n_shots": 5},
+    })
+
+
+class TestTimelapseSectionPreserved(unittest.TestCase):
+    """The [timelapse] config section is not a camera: never rendered as a
+    camera card and never dropped by camera add/remove rebuilds."""
+
+    def test_non_camera_sections(self):
+        self.assertIn("timelapse", NON_CAMERA_SECTIONS)
+        self.assertIn("ScanPath", NON_CAMERA_SECTIONS)
+        self.assertIn("Metadata", NON_CAMERA_SECTIONS)
+
+    def test_populate_cameras_ignores_timelapse(self):
+        out = populate_cameras(_cfg_with_timelapse())
+        active, styles = out[0], out[1:1 + MAX_CAMERAS]
+        self.assertEqual(active, [0])
+        self.assertEqual(styles[0], {"display": "block"})
+        for style in styles[1:]:
+            self.assertEqual(style, {"display": "none"})
+
+    def test_rebuild_cameras_preserves_timelapse(self):
+        from unittest import mock
+        slot0 = ["picamera", 2000, 1500, "jpeg", 0, 0, 0, 0, 0, ""]
+        empty = [""] * len(CAM_FIELDS)
+        fields = slot0 + empty * (MAX_CAMERAS - 1)
+        args = [None] + [None] * MAX_CAMERAS + fields + [[0], _cfg_with_timelapse()]
+        with mock.patch("plantimager.webui.scan.callback_context") as mock_ctx:
+            mock_ctx.triggered = []  # no add/remove click: pure rebuild from field values
+            new_text, active, _ = rebuild_cameras(*args)
+        cfg = _load_cfg(new_text)
+        self.assertEqual(active, [0])
+        self.assertIn("timelapse", cfg)
+        self.assertEqual(cfg["timelapse"]["mode"], "interval")
+        self.assertIn("picamera", cfg)
+
+
+class TestScanTrigger(unittest.TestCase):
+    """A background scan must only run for the job that armed it."""
+
+    def test_matching_token_runs(self):
+        self.assertTrue(_should_run_scan("3", 3))
+
+    def test_missing_or_mismatched_token_is_stale(self):
+        self.assertFalse(_should_run_scan("", 3))
+        self.assertFalse(_should_run_scan("2", 3))
+        self.assertFalse(_should_run_scan(None, 0))
+
+    def test_dash_no_update_is_not_a_token(self):
+        self.assertFalse(_should_run_scan(no_update, 3))
+
+    def test_stale_reload_never_contacts_controller(self):
+        """A restored job id without an arm token must not start hardware work."""
+        from unittest.mock import patch
+        with patch("plantimager.webui.scan.RPCController") as controller_cls:
+            response, output, armed = run_scan(
+                None, 7, "", "host", "1", "", False, "token", "a = 1", "ds")
+        self.assertIs(response, no_update)
+        self.assertIs(output, no_update)
+        self.assertIs(armed, no_update)
+        controller_cls.assert_not_called()
 
 
 if __name__ == "__main__":

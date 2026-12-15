@@ -5,7 +5,7 @@ controller_stack_setup.py
 
 Install the full controller stack by calling the per-package installers:
 
-* ``plant-imager-controller-setup`` (controller unit + mosquitto broker)
+* ``plant-imager-controller-setup`` (controller app/GPIO units + mosquitto broker)
 * ``plant-imager-webui-setup`` (webui unit; skipped with a warning when
   the webui package is not installed)
 

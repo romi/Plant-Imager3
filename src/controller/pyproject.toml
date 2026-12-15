@@ -15,6 +15,7 @@ dependencies = [
     "numpy",
     "paho-mqtt>=2.0",
     "plantimager.commons",
+    "gpio",
     "plantdb.client>=0.16",
 ]
 description = "A Qt-based interface turning a Raspberry Pi 4/5 into the main controller of the ROMI Plant Imager."

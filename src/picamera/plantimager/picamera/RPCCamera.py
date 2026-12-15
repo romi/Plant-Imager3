@@ -56,6 +56,11 @@ class RPCCamera(Camera, RPCServer):
     def __init__(self, context: zmq.Context, url: str):
         RPCServer.__init__(self, context, url)
         self.picam = Picamera2()
+        self._sensor_info = {
+            "model": str(self.picam.camera_properties.get("Model", "unknown")),
+            "sensor": str(self.picam.camera_properties.get("SensorName",
+                self.picam.camera_properties.get("SensorModel", "unknown"))),
+        }
         max_res = self.picam.camera_properties["PixelArraySize"]
         print(self.picam.camera_properties)
         self.video_config = self.picam.create_video_configuration(
@@ -153,6 +158,10 @@ class RPCCamera(Camera, RPCServer):
             if key in meta:
                 info[key] = meta[key]
         return memoryview(buffer), info
+
+    @RPCServer.register_method_json(timeout=5000)
+    def get_sensor_info(self) -> dict:
+        return dict(self._sensor_info)
 
     @RPCProperty(notify=Camera.encodingChanged)
     def encoding(self) -> str:

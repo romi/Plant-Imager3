@@ -1,10 +1,11 @@
 """Install the controller units and the MQTT broker config.
 
 Covers the controller Pi (not the webui package, which is optional and
-has its own ``plant-imager-webui-setup``): the app ``--user`` unit plus
-system-wide mosquitto (apt + ``/etc/mosquitto/conf.d/``). Run as the
-target user with sudo privileges. A ``scripts/`` helper calls this and
-the webui installer together; see ``scripts/controller_stack_setup.py``.
+has its own ``plant-imager-webui-setup``): the app ``--user`` unit, the
+root GPIO daemon system unit, and system-wide mosquitto (apt +
+``/etc/mosquitto/conf.d/``). Run as the target user with sudo privileges.
+A ``scripts/`` helper calls this and the webui installer together; see
+``scripts/controller_stack_setup.py``.
 """
 
 import argparse
@@ -14,6 +15,7 @@ import sys
 import tempfile
 from importlib import resources
 
+from plantimager.commons.systemd_install import SYSTEM_UNIT_DIR
 from plantimager.commons.systemd_install import enable_user_units
 from plantimager.commons.systemd_install import replace_line
 from plantimager.commons.systemd_install import run
@@ -23,6 +25,7 @@ CONTROLLER_SERVICES = "plantimager.controller.services"
 MOSQUITTO_CONF_TARGET = "/etc/mosquitto/conf.d/plant-imager.conf"
 
 APP_UNIT = "plant-imager-app.service"
+GPIO_UNIT = "plant-imager-gpio.service"
 
 
 def render_app_unit(python_bin: str) -> str:
@@ -31,6 +34,31 @@ def render_app_unit(python_bin: str) -> str:
     return replace_line(
         template, "ExecStart=",
         f"ExecStart={python_bin}/plant-imager-controller-app")
+
+
+def render_gpio_unit() -> str:
+    """Fill the GPIO daemon unit with the interpreter running this installer."""
+    template = resources.files(CONTROLLER_SERVICES).joinpath(GPIO_UNIT).read_text()
+    return replace_line(
+        template, "ExecStart=",
+        f"ExecStart={sys.executable} -m plantimager.controller.gpio.gpio_server")
+
+
+def install_gpio_unit(args, dry_run: bool = False) -> None:
+    """Deploy the root GPIO unit into /etc/systemd/system (needs sudo)."""
+    path = os.path.join(SYSTEM_UNIT_DIR, GPIO_UNIT)
+    print(f"write {path}")
+    if not dry_run:
+        with tempfile.NamedTemporaryFile("w", suffix=".service", delete=False) as tmp:
+            tmp.write(render_gpio_unit())
+        try:
+            run(["sudo", "cp", tmp.name, path], dry_run)
+        finally:
+            os.remove(tmp.name)
+    run(["sudo", "systemctl", "daemon-reload"], dry_run)
+    run(["sudo", "systemctl", "enable", GPIO_UNIT], dry_run)
+    if args.start:
+        run(["sudo", "systemctl", "start", GPIO_UNIT], dry_run)
 
 
 def install_mosquitto(args, dry_run: bool = False) -> None:
@@ -59,10 +87,15 @@ def install(args) -> int:
         print(f"- {path}")
         if not args.dry_run and os.path.exists(path):
             os.remove(path)
+        gpio_path = os.path.join(SYSTEM_UNIT_DIR, GPIO_UNIT)
+        print(f"- {gpio_path}")
+        run(["sudo", "rm", "-f", gpio_path], args.dry_run)
         run(["systemctl", "--user", "daemon-reload"], args.dry_run)
+        run(["sudo", "systemctl", "daemon-reload"], args.dry_run)
         return 0
     if not args.skip_mosquitto:
         install_mosquitto(args, args.dry_run)
+    install_gpio_unit(args, args.dry_run)
     content = render_app_unit(args.python_bin)
     path = os.path.join(unit_dir, APP_UNIT)
     print(f"write {path}")
