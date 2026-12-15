@@ -13,3 +13,12 @@ class GPIOProxy(AbstractGPIOServer, RPCClient):
 
     def __init__(self, context: zmq.Context, url: str = GPIO_URL, timeout: int = 500):
         RPCClient.__init__(self, context, url, timeout=timeout)
+
+
+if __name__ == "__main__":
+    ctx = zmq.Context()
+    client = GPIOProxy(ctx, GPIO_URL)
+    client.setup(11, "IN", 0)
+    client.get_pin(11)
+    from time import sleep
+    sleep(1)

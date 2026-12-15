@@ -19,14 +19,17 @@ class GPIOServer(AbstractGPIOServer, RPCServer):
 
     @RPCServer.register_method_json
     def setup(self, pins, mode, initial=0):
+        logger.info(f"Setup pins {pins}, {mode}, initial: {initial}")
         gpio.setup(pins, mode, initial=initial)
 
     @RPCServer.register_method_json
     def set_pin(self, pin, level):
+        logger.info(f"Setting pin {pin} -> {level}")
         gpio.write(pin, level)
 
     @RPCServer.register_method_json
     def get_pin(self, pin):
+        logger.info(f"Reading pin {pin}")
         return gpio.read(pin)
 
 
