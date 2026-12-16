@@ -80,6 +80,14 @@ def _off_registry_thread(self) -> bool:
     return current_thread() is not self
 
 
+def _devices_consistent(self, *args, result) -> bool:
+    """Contract: uuid→name, device and health maps stay in sync."""
+    return (
+        set(self.device_names.values()) == set(self.devices)
+        and set(self.device_health_timeout) == set(self.device_names)
+    )
+
+
 _CALLBACK_STOP = object()
 
 UNSUPPORTED_MSG = {
@@ -401,6 +409,7 @@ class DeviceRegistry(Thread):
                 self._remove_device_by_name(name)
         return self._add_device(device_type, addr, proposed_name)
 
+    @deal.ensure(_devices_consistent)
     def _add_device(self, device_type: str, addr: str, proposed_name: str = None) -> tuple[str, str]:
         with self._lock:
             i = 0
@@ -420,6 +429,7 @@ class DeviceRegistry(Thread):
         self._callback_events_to_process["added"].append((device_type, addr, name))
         return name, uuid
 
+    @deal.ensure(_devices_consistent)
     def _remove_device_by_uuid(self, uuid: str):
         if uuid in self.device_names and self.device_names[uuid] in self.devices:
             name = self.device_names[uuid]

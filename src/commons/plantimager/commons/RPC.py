@@ -117,6 +117,37 @@ def _one_reply_sent(self, request: dict, result: int) -> bool:
     return result == 1
 
 
+def _lock_held(self, package: dict, timeout: int | None, multipart: bool) -> bool:
+    """Contract: a REQ exchange only happens while holding the client lock."""
+    return self._lock._is_owned()
+
+
+def _valid_timeout(self, method, params, timeout_ms: int | None, multipart: bool) -> bool:
+    """Contract: a registered timeout is positive or None (inline execution)."""
+    return timeout_ms is None or timeout_ms > 0
+
+
+def _cleanup_state_matches(self, *args, result) -> bool:
+    """Contract: the finalizer tracks the live client socket and receiver."""
+    if self._cleanup_state.get("socket") is not self.socket:
+        return False
+    receiver = self._signal_receiver
+    return receiver is None or self._cleanup_state.get("signal_receiver") is receiver
+
+
+def _registration_consistent(self, *args, result) -> bool:
+    """Contract: registration identity and its finalizer mirror agree."""
+    state = self._cleanup_state
+    name = getattr(self, "name", "")
+    uuid = getattr(self, "uuid", None)
+    registry_addr = getattr(self, "registry_addr", "")
+    return (
+        (state.get("uuid") or "") == (uuid or "")
+        and (state.get("registry_addr") or "") == (registry_addr or "")
+        and bool(name) == bool(uuid) == bool(registry_addr)
+    )
+
+
 url_parser = re.compile(r"([a-zA-Z]*)://([a-zA-Z.0-9]*):?(\d*)")
 
 
@@ -832,6 +863,7 @@ class RPCClient:
             self._state = ClientState.DISCONNECTED
             raise
 
+    @deal.ensure(_cleanup_state_matches)
     def _start_signal_receiver(self, signal_port: int):
         """Start the SUB receiver at the port advertised in the inventory.
 
@@ -857,6 +889,7 @@ class RPCClient:
         self._cleanup_state["signal_receiver"] = receiver
 
     @deal.pre(_may_send, exception=RPCStateError)
+    @deal.pre(_lock_held)
     @deal.ensure(_still_sendable)
     def _exchange(self, package: dict, timeout: int | None, multipart: bool):
         """Send one request and return its correlated reply.
@@ -1112,6 +1145,7 @@ class RPCClient:
             return True, reply["result"]
         return False, (reply["error"], reply.get("traceback", ""))
 
+    @deal.ensure(_cleanup_state_matches)
     def _reset_socket(self):
         """Reset REQ socket after timeout to avoid REQ/REP desync."""
         try:
@@ -1350,6 +1384,7 @@ class RPCServer:
 
         finalize(self, _server_finalizer, self._cleanup_state, self._signals)
 
+    @deal.ensure(_registration_consistent)
     def register_to_registry(self, type_: str, name: str, registry_url: str, overwrite=True) -> str:
         """
         Register this RPCServer to the registry at `registry_address` as a device of type `type_` and name `name`.
@@ -1499,6 +1534,7 @@ class RPCServer:
         else:
             return [json.dumps(buffer_info).encode("utf-8"), buffer]
 
+    @deal.pre(_valid_timeout)
     def _invoke(self, method: Callable, params: dict, timeout_ms: int | None, multipart: bool):
         """Call a registered method, enforcing its registered timeout (L2).
 
@@ -1617,6 +1653,7 @@ class RPCServer:
                 replied = 1
         return replied
 
+    @deal.ensure(_registration_consistent)
     def stop_server(self):
         """
         Stop the server and unregister the device if it has been registered.

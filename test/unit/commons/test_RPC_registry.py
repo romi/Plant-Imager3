@@ -30,11 +30,14 @@ from typing import Tuple
 import zmq
 
 # Adjust imports based on your actual package structure
+from plantimager.commons.RPC import ClientState
 from plantimager.commons.RPC import RPCClient
 from plantimager.commons.RPC import RPCEvents
 from plantimager.commons.RPC import RPCProperty
 from plantimager.commons.RPC import RPCServer
 from plantimager.commons.RPC import RPCSignal
+from plantimager.commons.RPC import _cleanup_state_matches
+from plantimager.commons.RPC import _registration_consistent
 from plantimager.commons.deviceregistry import DeviceRegistry
 from plantimager.commons.deviceregistry import EventType
 
@@ -491,6 +494,47 @@ class TestRPCConcurrency(BaseRPCTest):
         # next call on same client must succeed ( _reset_socket under lock )
         self.assertEqual(client.echo("after"), "Echo: after")
         del client
+
+
+class TestContracts(unittest.TestCase):
+    """Guards for the RPC and registry deal contracts."""
+
+    def test_registry_maps_stay_in_sync(self):
+        ctx = zmq.Context()
+        try:
+            registry = DeviceRegistry(ctx)
+            name, uuid = registry._add_device("sensor", "tcp://127.0.0.1:1", "cam")
+            self.assertEqual(registry.device_names[str(uuid)], name)
+            registry.device_health_timeout.pop(str(uuid))
+            with self.assertRaises(AssertionError):
+                registry._add_device("sensor", "tcp://127.0.0.1:2", "cam2")
+        finally:
+            ctx.term()
+
+    def test_invoke_rejects_zero_timeout(self):
+        with self.assertRaises(AssertionError):
+            RPCServer._invoke(object.__new__(RPCServer), lambda: None, {}, 0, False)
+
+    def test_exchange_requires_lock(self):
+        class FakeClient:
+            _state = ClientState.IDLE
+            _lock = threading.RLock()
+
+        with self.assertRaises(AssertionError):
+            RPCClient._exchange(FakeClient(), {"event": "x"}, 1, False)
+
+    def test_client_cleanup_mirror(self):
+        client = RPCClient(zmq.Context(), "tcp://127.0.0.1:59997")
+        self.assertTrue(_cleanup_state_matches(client, result=None))
+        client._cleanup_state["socket"] = object()
+        self.assertFalse(_cleanup_state_matches(client, result=None))
+
+    def test_server_registration_mirror(self):
+        server = RPCServer(zmq.Context(), "tcp://127.0.0.1:59996")
+        self.assertTrue(_registration_consistent(server, result=None))
+        server._cleanup_state["uuid"] = "stale"
+        with self.assertRaises(AssertionError):
+            server.stop_server()
 
 
 if __name__ == "__main__":
