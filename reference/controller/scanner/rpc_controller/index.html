@@ -4482,37 +4482,37 @@ as well as a buffer_info dictionary.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>plantimager/commons/RPC.py</code></summary>
-              <div class="language-python highlight" style="background: #f8f8f8"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1427</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1428</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1429</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1430</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1431</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1432</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1433</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1434</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1435</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1436</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1437</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1438</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1439</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1440</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1441</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1442</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1443</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1444</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1445</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1446</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1447</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1448</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1449</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1450</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1451</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1452</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1453</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1454</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1455</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1456</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1457</span></pre></div></td><td class="code"><div><pre style="line-height: 125%;"><span></span><code><span style="color: #A2F">@staticmethod</span>
+              <div class="language-python highlight" style="background: #f8f8f8"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1462</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1463</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1464</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1465</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1466</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1467</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1468</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1469</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1470</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1471</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1472</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1473</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1474</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1475</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1476</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1477</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1478</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1479</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1480</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1481</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1482</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1483</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1484</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1485</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1486</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1487</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1488</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1489</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1490</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1491</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1492</span></pre></div></td><td class="code"><div><pre style="line-height: 125%;"><span></span><code><span style="color: #A2F">@staticmethod</span>
 <span style="color: #008000; font-weight: bold">def</span><span style="color: #BBB"> </span><span style="color: #00F">register_method_buffer</span>(timeout: <span style="color: #008000">int</span> <span style="color: #666">|</span> <span style="color: #008000; font-weight: bold">None</span> <span style="color: #666">=</span> <span style="color: #666">10000</span>):
 <span style="color: #BBB">    </span><span style="color: #BA2121; font-style: italic">"""</span>
 <span style="color: #BA2121; font-style: italic">    Registers this method as remote callable procedure which will transmit its output as a buffer-like object</span>
@@ -4627,35 +4627,35 @@ Arguments are also serialized via json.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>plantimager/commons/RPC.py</code></summary>
-              <div class="language-python highlight" style="background: #f8f8f8"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1397</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1398</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1399</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1400</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1401</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1402</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1403</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1404</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1405</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1406</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1407</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1408</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1409</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1410</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1411</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1412</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1413</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1414</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1415</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1416</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1417</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1418</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1419</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1420</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1421</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1422</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1423</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1424</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1425</span></pre></div></td><td class="code"><div><pre style="line-height: 125%;"><span></span><code><span style="color: #A2F">@staticmethod</span>
+              <div class="language-python highlight" style="background: #f8f8f8"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1432</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1433</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1434</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1435</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1436</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1437</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1438</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1439</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1440</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1441</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1442</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1443</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1444</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1445</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1446</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1447</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1448</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1449</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1450</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1451</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1452</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1453</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1454</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1455</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1456</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1457</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1458</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1459</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1460</span></pre></div></td><td class="code"><div><pre style="line-height: 125%;"><span></span><code><span style="color: #A2F">@staticmethod</span>
 <span style="color: #008000; font-weight: bold">def</span><span style="color: #BBB"> </span><span style="color: #00F">register_method_json</span>(timeout: <span style="color: #008000">int</span> <span style="color: #666">|</span> <span style="color: #008000; font-weight: bold">None</span> <span style="color: #666">=</span> <span style="color: #666">10000</span>):
 <span style="color: #BBB">    </span><span style="color: #BA2121; font-style: italic">"""</span>
 <span style="color: #BA2121; font-style: italic">    Registers this method as remote callable procedure which will transmit its output via json.</span>
@@ -4812,41 +4812,7 @@ conflicting devices.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>plantimager/commons/RPC.py</code></summary>
-              <div class="language-python highlight" style="background: #f8f8f8"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1353</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1354</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1355</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1356</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1357</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1358</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1359</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1360</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1361</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1362</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1363</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1364</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1365</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1366</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1367</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1368</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1369</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1370</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1371</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1372</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1373</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1374</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1375</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1376</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1377</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1378</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1379</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1380</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1381</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1382</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1383</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1384</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1385</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1386</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1387</span>
+              <div class="language-python highlight" style="background: #f8f8f8"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1387</span>
 <span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1388</span>
 <span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1389</span>
 <span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1390</span>
@@ -4854,7 +4820,43 @@ conflicting devices.</p>
 <span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1392</span>
 <span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1393</span>
 <span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1394</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1395</span></pre></div></td><td class="code"><div><pre style="line-height: 125%;"><span></span><code><span style="color: #008000; font-weight: bold">def</span><span style="color: #BBB"> </span><span style="color: #00F">register_to_registry</span>(<span style="color: #008000">self</span>, type_: <span style="color: #008000">str</span>, name: <span style="color: #008000">str</span>, registry_url: <span style="color: #008000">str</span>, overwrite<span style="color: #666">=</span><span style="color: #008000; font-weight: bold">True</span>) <span style="color: #666">-&gt;</span> <span style="color: #008000">str</span>:
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1395</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1396</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1397</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1398</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1399</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1400</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1401</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1402</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1403</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1404</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1405</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1406</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1407</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1408</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1409</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1410</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1411</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1412</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1413</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1414</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1415</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1416</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1417</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1418</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1419</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1420</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1421</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1422</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1423</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1424</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1425</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1426</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1427</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1428</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1429</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1430</span></pre></div></td><td class="code"><div><pre style="line-height: 125%;"><span></span><code><span style="color: #A2F">@deal</span><span style="color: #666">.</span>ensure(_registration_consistent)
+<span style="color: #008000; font-weight: bold">def</span><span style="color: #BBB"> </span><span style="color: #00F">register_to_registry</span>(<span style="color: #008000">self</span>, type_: <span style="color: #008000">str</span>, name: <span style="color: #008000">str</span>, registry_url: <span style="color: #008000">str</span>, overwrite<span style="color: #666">=</span><span style="color: #008000; font-weight: bold">True</span>) <span style="color: #666">-&gt;</span> <span style="color: #008000">str</span>:
 <span style="color: #BBB">    </span><span style="color: #BA2121; font-style: italic">"""</span>
 <span style="color: #BA2121; font-style: italic">    Register this RPCServer to the registry at `registry_address` as a device of type `type_` and name `name`.</span>
 
@@ -5046,44 +5048,7 @@ _handle_method_call, _handle_property_get, _handle_property_set :
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>plantimager/commons/RPC.py</code></summary>
-              <div class="language-python highlight" style="background: #f8f8f8"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1662</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1663</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1664</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1665</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1666</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1667</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1668</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1669</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1670</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1671</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1672</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1673</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1674</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1675</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1676</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1677</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1678</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1679</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1680</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1681</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1682</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1683</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1684</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1685</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1686</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1687</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1688</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1689</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1690</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1691</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1692</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1693</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1694</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1695</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1696</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1697</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1698</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1699</span>
+              <div class="language-python highlight" style="background: #f8f8f8"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1699</span>
 <span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1700</span>
 <span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1701</span>
 <span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1702</span>
@@ -5118,7 +5083,44 @@ _handle_method_call, _handle_property_get, _handle_property_set :
 <span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1731</span>
 <span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1732</span>
 <span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1733</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1734</span></pre></div></td><td class="code"><div><pre style="line-height: 125%;"><span></span><code><span style="color: #008000; font-weight: bold">def</span><span style="color: #BBB"> </span><span style="color: #00F">serve_forever</span>(<span style="color: #008000">self</span>):
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1734</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1735</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1736</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1737</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1738</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1739</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1740</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1741</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1742</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1743</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1744</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1745</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1746</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1747</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1748</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1749</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1750</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1751</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1752</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1753</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1754</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1755</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1756</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1757</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1758</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1759</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1760</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1761</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1762</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1763</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1764</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1765</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1766</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1767</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1768</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1769</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1770</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1771</span></pre></div></td><td class="code"><div><pre style="line-height: 125%;"><span></span><code><span style="color: #008000; font-weight: bold">def</span><span style="color: #BBB"> </span><span style="color: #00F">serve_forever</span>(<span style="color: #008000">self</span>):
 <span style="color: #BBB">    </span><span style="color: #BA2121; font-style: italic">"""</span>
 <span style="color: #BA2121; font-style: italic">    Serve the RPC server indefinitely, handling incoming requests until a stop signal is</span>
 <span style="color: #BA2121; font-style: italic">    received.</span>
@@ -5639,47 +5641,49 @@ network errors or authentication failures.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>plantimager/commons/RPC.py</code></summary>
-              <div class="language-python highlight" style="background: #f8f8f8"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1620</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1621</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1622</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1623</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1624</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1625</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1626</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1627</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1628</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1629</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1630</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1631</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1632</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1633</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1634</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1635</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1636</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1637</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1638</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1639</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1640</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1641</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1642</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1643</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1644</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1645</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1646</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1647</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1648</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1649</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1650</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1651</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1652</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1653</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1654</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1655</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1656</span>
+              <div class="language-python highlight" style="background: #f8f8f8"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1656</span>
 <span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1657</span>
 <span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1658</span>
 <span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1659</span>
-<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1660</span></pre></div></td><td class="code"><div><pre style="line-height: 125%;"><span></span><code><span style="color: #008000; font-weight: bold">def</span><span style="color: #BBB"> </span><span style="color: #00F">stop_server</span>(<span style="color: #008000">self</span>):
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1660</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1661</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1662</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1663</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1664</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1665</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1666</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1667</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1668</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1669</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1670</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1671</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1672</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1673</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1674</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1675</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1676</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1677</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1678</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1679</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1680</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1681</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1682</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1683</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1684</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1685</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1686</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1687</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1688</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1689</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1690</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1691</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1692</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1693</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1694</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1695</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1696</span>
+<span style="color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px;">1697</span></pre></div></td><td class="code"><div><pre style="line-height: 125%;"><span></span><code><span style="color: #A2F">@deal</span><span style="color: #666">.</span>ensure(_registration_consistent)
+<span style="color: #008000; font-weight: bold">def</span><span style="color: #BBB"> </span><span style="color: #00F">stop_server</span>(<span style="color: #008000">self</span>):
 <span style="color: #BBB">    </span><span style="color: #BA2121; font-style: italic">"""</span>
 <span style="color: #BA2121; font-style: italic">    Stop the server and unregister the device if it has been registered.</span>
 
