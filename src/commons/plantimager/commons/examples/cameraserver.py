@@ -17,7 +17,13 @@ import time
 from typing import Iterator
 from typing import Literal
 
-import matplotlib.pyplot as plt
+try:
+    import matplotlib.pyplot as plt
+except ModuleNotFoundError:
+    raise ModuleNotFoundError(
+        "'plantimager.commons.examples.cameraserver' requires matplotlib: "
+        "install it with `pip install 'plantimager.commons[example]'`."
+    ) from None
 import numpy as np
 import zmq
 from PIL import Image

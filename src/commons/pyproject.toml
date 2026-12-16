@@ -8,7 +8,6 @@ version = "0.0.1"
 dependencies = [
     "colorlog",
     "decorator",
-    "matplotlib",
     "Pillow",
     "pyzmq",
     "sdnotify",
@@ -53,6 +52,9 @@ source = "https://github.com/romi/Plant-Imager3"
 issues = "https://github.com/romi/Plant-Imager3/issues"
 
 [project.optional-dependencies]
+example = [
+    "matplotlib",
+]
 doc = [
     "mkdocs",
     "mkdocs-material",
