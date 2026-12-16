@@ -3039,6 +3039,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#reconnect-after-a-server-restart" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Reconnect after a server restart
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -3259,6 +3270,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#reconnect-after-a-server-restart" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Reconnect after a server restart
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -3290,32 +3312,55 @@
 object provided by the server as if it was a local object. In a sense, the client serves as a proxy of an object and 
 the server makes the actual object available.</p>
 <p>In Plant-Imager3 this communication protocol is implemented in the module <code>plantimager.commons.RPC</code> with the main two 
-classes <code>RPCClient</code> and <code>RPCServer</code> as well as other auxiliary classes <code>RPCSignal</code>, <code>RPCProperty</code> and <code>RPCSignalReceiver</code>.</p>
+classes <code>RPCClient</code> and <code>RPCServer</code> as well as other auxiliary classes <code>RPCSignal</code>, <code>RPCProperty</code>, <code>RPCSignalReceiver</code>,
+<code>ClientState</code> and <code>RPCStateError</code>.</p>
 <ul>
 <li><code>RPCServer</code>: When used as a parent to a class, makes that class available as an RPC object</li>
 <li><code>RPCClient</code>: Proxy of an RPC object which connects to the <code>RPCServer</code> providing said object</li>
 <li><code>RPCSignal</code>: Declare signals for RPC objects which when emitted server-side are also emitted client-side, calling any connected method</li>
 <li><code>RPCProperty</code>: Declare python-style properties that are made available to the client</li>
 <li><code>RPCSignalReceiver</code>: Internal signal receiver client-side in charge of receiving and copying signals from the server</li>
+<li><code>ClientState</code>: Explicit client request/response state machine (<code>DISCONNECTED</code>, <code>IDLE</code>, <code>WAITING_REPLY</code>, <code>RECONNECTING</code>)</li>
+<li><code>RPCStateError</code>: Raised when a request is attempted from an illegal state</li>
 </ul>
+<p>A client is constructed disconnected: the first call handshakes with the server. Every request carries a unique id
+that the server echoes; stale replies are discarded. The server and the device registry answer every request exactly
+once (enforced by <code>deal</code> contracts), and the client retries once after a transport failure.</p>
 <h2 id="communication-diagram">Communication diagram<a class="headerlink" href="#communication-diagram" title="Permanent link">Link</a></h2>
 <h3 id="class-diagram">Class diagram<a class="headerlink" href="#class-diagram" title="Permanent link">Link</a></h3>
-<p>Class diagram for a typical implementation where we want to make available te class <code>AbstractDevice</code>. To that end we
+<p>Class diagram for a typical implementation where we want to make available the class <code>AbstractDevice</code>. To that end we
 implement <code>DeviceServer</code> which inherits from both <code>AbstractDevice</code> and <code>RPCServer</code> and in which we implement the various
 methods defined in the abstract class; <code>DeviceServer</code> will serve the implementation.</p>
-<p>Client-side we simply declare a class <code>DeviceClient</code>inheriting from both <code>AbstractDevice</code> and <code>RPCClient</code> and which must
+<p>Client-side we simply declare a class <code>DeviceClient</code> inheriting from both <code>AbstractDevice</code> and <code>RPCClient</code> and which must
 be decorated with the classmethod <code>RPCClient.register_interface()</code>. Implementation of the abstract methods of <code>AbstractDevice</code>
 is automatically handled, creating proxy methods which will call the proper methods from <code>DeviceServer</code>.</p>
 <pre class="mermaid"><code>---
-title: Animal example
+title: RPC device class diagram
 ---
 classDiagram
-    note for AbstractDevice "Abstract class defining the interface which will be exposed via RPC"
+    note for RPCClient "Construction never contacts the server. deal contracts guard _ensure_ready and _exchange."
+    note for RPCServer "PUB socket bound at construction. deal ensures one reply per request in _dispatch."
+    note for DeviceRegistry "loop survives any single request, callbacks run on a dedicated worker thread"
+
     RPCServer &lt;|-- DeviceServer
     AbstractDevice &lt;|-- DeviceServer
     AbstractDevice &lt;|-- DeviceClient
     RPCClient &lt;|-- DeviceClient
     RPCClient *-- RPCSignalReceiver
+    RPCClient --&gt; ClientState : _state
+    RPCClient ..&gt; RPCStateError : raises
+    RPCServer ..&gt; DeviceRegistry : register / alive check
+
+    class ClientState {
+        &lt;&lt;Enumeration&gt;&gt;
+        DISCONNECTED
+        IDLE
+        WAITING_REPLY
+        RECONNECTING
+    }
+    class RPCStateError {
+        &lt;&lt;Exception&gt;&gt;
+    }
     class RPCServer {
         +zmq.Context context
         +String url
@@ -3323,31 +3368,50 @@ classDiagram
         +String name
         +String registry_addr
         +String peer_addr
+        +int alive_timeout
+        +int _unreachable_counter
         -zmq.Socket _socket
-
+        -zmq.Socket _signal_socket
+        -int _signal_port
         +register_to_registry(type_name, name, registry_url)
         +register_method_json(timeout)$
         +register_method_buffer(timeout)$
         +stop_server()
         +serve_forever()
-        -_send_signal(signal_name, *args)
+        -_bind_socket(url)
+        -_bind_signal_socket()
+        -_setup_lifecycle_cleanup()
+        -_dispatch(request)
+        -_invoke(method, params, timeout_ms, multipart)
         -_exec_json(method, params)
         -_exec_buffer(method, params)
-        -_finalize()
+        -_handle_method_call(request)
+        -_handle_init_signal_handling(request)
+        -_handle_get_inventory()
+        -_alive_check()
+        -_send_reply(msg, multipart, request_id)
     }
-
     class RPCClient {
         +zmq.Context context
         +String url
+        +int _timeout
         +zmq.Socket socket
+        +ClientState _state
+        +RLock _lock
+        +int _signal_port
+        +dict _cleanup_state
         +String own_address
         +String peer_address
         +String name
-
         +execute(method_name, params)
         +stop_server()
         +register_interface(interface)$
-        -_finalizer()
+        -_ensure_ready()
+        -_request(package, timeout, multipart, retry)
+        -_exchange(package, timeout, multipart)
+        -_reconnect()
+        -_reset_socket()
+        -_start_signal_receiver(signal_port)
         -_method_proxy(func, self, *args, **kwargs)$
         -_property_getter_proxy(property_name)
         -_property_setter_proxy(value, property_name)
@@ -3355,11 +3419,21 @@ classDiagram
     class RPCSignalReceiver {
         +zmq.Context context
         +String url
-        +dict[str, RPCSignals] signals
+        +dict[str, RPCSignal] signals
         +zmq.Socket socket
-        +int port
+        +bool _stop_flag
         +run()
         +stop()
+    }
+    class DeviceRegistry {
+        +run()
+        +stop()
+        -Queue _callback_queue
+        -Thread _callback_thread
+        -_handle_event(socket, event_type, payload)
+        -_enqueue_callbacks()
+        -_run_callbacks()
+        -_prune_unhealthy_devices()
     }
     class AbstractDevice{
         &lt;&lt;Abstract&gt;&gt;
@@ -3370,112 +3444,138 @@ classDiagram
     class DeviceServer{
     }
     class DeviceClient{
-    }
-</code></pre>
+    }</code></pre>
 <h3 id="connection-diagram">Connection diagram<a class="headerlink" href="#connection-diagram" title="Permanent link">Link</a></h3>
+<p>The client does not exchange anything during <code>__init__</code>; it only creates the REQ socket. The handshake below happens
+on the first method or property call (<code>_ensure_ready()</code>), so a client can be constructed before its server exists.</p>
 <pre class="mermaid"><code>sequenceDiagram
     participant signal_recv as RPCSignalReceiver
     participant client as Device Client
     participant server as Device Server
     activate client
-    Note over server: The method serve_forever() must have been called
-    Note over client: in __init__ after &lt;br/&gt; the socket is connected
+    Note over client: __init__ creates the REQ socket only.&lt;br/&gt;state = DISCONNECTED
 
-
-
-    Note over client,server: Getting peer address and &lt;br/&gt; closing connection and temporary server
-    client-&gt;&gt;+server: GET_INVENTORY
-    server-&gt;&gt;-client: methods, timeouts, properties and signals inventory
+    Note over client, server: First call triggers _request() → _ensure_ready()
+    Note right of client: state = RECONNECTING
+    client-&gt;&gt;+server: GET_INVENTORY (request_id)
+    server-&gt;&gt;server: _dispatch() → _handle_get_inventory()
+    server-&gt;&gt;-client: methods, timeouts, properties, signals, signal_port (request_id)
 
     opt RPCSignals declared
-    client-&gt;&gt;+server: INIT_SIGNALS_HANDLING
-    Note right of server: Creates signal publisher socket and &lt;br/&gt; connect signals to _send_signal()
-    server-&gt;&gt;-client: success, signal_port
-    Note over signal_recv, client: Start Signal Receiver thread &lt;br/&gt; and subsrcibe to publisher
-    client-&gt;&gt;+signal_recv: __init__()
-    signal_recv--&gt;&gt;-client: 
-
+        Note over signal_recv, client: _start_signal_receiver(signal_port) subscribes to the PUB endpoint
+        client-&gt;&gt;+signal_recv: __init__(context, PUB url, signals)
+        signal_recv--&gt;&gt;-client: started
     end
+    Note right of client: state = IDLE (inventory loaded, signals subscribed)
 
-    deactivate client
-</code></pre>
+    Note over client, server: INIT_SIGNALS_HANDLING is answered for legacy clients only &lt;br/&gt; the PUB socket is bound once at server construction
+    deactivate client</code></pre>
 <h3 id="method-call">Method call<a class="headerlink" href="#method-call" title="Permanent link">Link</a></h3>
-<pre class="mermaid"><code>
-sequenceDiagram
+<p>Every request goes through <code>_exchange()</code>, which adds a request id and discards replies with a different id. On a
+transport failure <code>_request()</code> resets the socket, re-handshakes and re-sends the request once. The server dispatches
+through <code>_dispatch()</code> (one reply per request) and runs timed methods in a worker thread via <code>_invoke()</code> (L2).</p>
+<pre class="mermaid"><code>sequenceDiagram
     participant other
     participant client as Device Client
     participant server as Device Server
 
-    Note over client, server: server.serve_forever() called &lt;br/&gt; and client connected
+    Note over client, server: server.serve_forever() running, client handshakes on first call
     other-&gt;&gt;+client: some_method()
-    Note over client: some_method is a proxy method
-    client-&gt;&gt;+client: execute()
+    Note over client: proxy → execute() → _request()
+    client-&gt;&gt;client: _exchange() adds request_id, state = WAITING_REPLY
+    client-&gt;&gt;+server: METHOD_CALL (request_id)
 
-    Alt is json_method
-        client-&gt;&gt;+server: METHOD_CALL
-        server-&gt;&gt;+server: _exec_json()
-        server-&gt;&gt;server: some_method()
-        deactivate server
-        server-&gt;&gt;-client: result
-    else is buffer_method
-        client-&gt;&gt;+server: METHOD_CALL
-        server-&gt;&gt;+server: _exec_buffer()
-        server-&gt;&gt;server: some_method()
-        deactivate server
-        server-&gt;&gt;-client: result
+    server-&gt;&gt;server: _dispatch() → _handle_method_call() → _invoke()
+    alt timeout configured
+        server-&gt;&gt;server: run method in worker thread with deadline
+        alt method finishes in time
+            server-&gt;&gt;server: _exec_json() / _exec_buffer()
+        else deadline expires
+            server-&gt;&gt;server: build explicit timeout error reply
+        end
+    else timeout=None
+        server-&gt;&gt;server: call method inline
     end
-    deactivate client
+    server-&gt;&gt;-client: reply (request_id, signal_port)
 
-    client--&gt;&gt;-other: result</code></pre>
+    Note over client: stale reply ids are discarded,&lt;br/&gt;state returns to IDLE
+    opt transport failure
+        client-&gt;&gt;client: _reconnect(): reset socket, handshake, retry once
+    end
+    alt reply reports timeout
+        client--&gt;&gt;other: raise TimeoutError
+    else json or buffer result
+        client--&gt;&gt;-other: result
+    end</code></pre>
 <h3 id="emitting-a-signal">Emitting a signal<a class="headerlink" href="#emitting-a-signal" title="Permanent link">Link</a></h3>
+<p>The server PUB socket is bound once at construction by <code>_bind_signal_socket()</code>, not by a client request. The receiver
+ignores unknown signal names and survives callback errors so it cannot be killed by a server-side signal change.</p>
 <pre class="mermaid"><code>sequenceDiagram
     participant client_signal as Signal proxy
     participant recv as RPCSignalReceiver
     participant server as Device Server
     participant server_signal as Original Signal
 
-    Note over recv, server: server.serve_forever() called &lt;br/&gt; and client connected
+    Note over server: PUB bound once at construction,&lt;br/&gt;forwarders connected in _bind_signal_socket()
+    Note over recv, server: client subscribed at the port from the inventory
 
     Note over server_signal: emit() called
     server_signal-&gt;&gt;+server: _send_signal()
-    server-&gt;&gt;+recv: EMIT_SIGNAL
-    server--&gt;&gt;-server_signal: 
-    Note over recv: select corresponding signal
+    server-&gt;&gt;+recv: EMIT_SIGNAL (topic, args)
+    server--&gt;&gt;-server_signal: returned
+    Note over recv: unknown topic → logged and ignored,&lt;br/&gt;callback error → logged, loop continues
     recv-&gt;&gt;+client_signal: emit()
-    client_signal--&gt;&gt;-recv: 
-    deactivate recv</code></pre>
+    client_signal--&gt;&gt;-recv:
+    deactivate recv
+
+    Note over client_signal, server: after a server restart the new signal_port is echoed&lt;br/&gt;on replies and the client restarts the receiver</code></pre>
 <h3 id="property-getter">Property getter<a class="headerlink" href="#property-getter" title="Permanent link">Link</a></h3>
+<p>Property calls use the same correlated, reconnect-aware path as method calls (<code>_request()</code> → <code>_exchange()</code>); a timeout
+resets the socket instead of leaving the REQ state machine poisoned for later calls.</p>
 <pre class="mermaid"><code>sequenceDiagram
     participant other
     participant client as Device Client
     participant server as Device Server
 
-    Note over client, server: server.serve_forever() called &lt;br/&gt; and client connected
+    Note over client, server: server.serve_forever() running, client handshakes on first call
     other-&gt;&gt;+client: some_property getter()
-    Note over client: some_property getter is a proxy method &lt;br/&gt; RPCClient._property_getter_proxy() is called
-
-    client-&gt;&gt;+server: PROPERTY_GET
-    server-&gt;&gt;server: some_property getter()
-    server-&gt;&gt;-client: result
-
-    client--&gt;&gt;-other: result
-</code></pre>
+    Note over client: proxy → _property_getter_proxy() → _request()
+    client-&gt;&gt;+server: PROPERTY_GET (request_id)
+    server-&gt;&gt;server: _dispatch() → _handle_property_get()
+    server-&gt;&gt;-client: result (request_id, signal_port)
+    client--&gt;&gt;-other: result</code></pre>
 <h3 id="property-setter">Property setter<a class="headerlink" href="#property-setter" title="Permanent link">Link</a></h3>
 <pre class="mermaid"><code>sequenceDiagram
     participant other
     participant client as Device Client
     participant server as Device Server
 
-    Note over client, server: server.serve_forever() called &lt;br/&gt; and client connected
+    Note over client, server: server.serve_forever() running, client handshakes on first call
     other-&gt;&gt;+client: some_property setter()
-    Note over client: some_property setter is a proxy method &lt;br/&gt; RPCClient._property_setter_proxy() is called
+    Note over client: proxy → _property_setter_proxy() → _request()
+    client-&gt;&gt;+server: PROPERTY_SET (request_id, value)
+    server-&gt;&gt;server: _dispatch() → _handle_property_set()
+    server-&gt;&gt;-client: result (request_id, signal_port)
+    client--&gt;&gt;-other: result</code></pre>
+<h3 id="reconnect-after-a-server-restart">Reconnect after a server restart<a class="headerlink" href="#reconnect-after-a-server-restart" title="Permanent link">Link</a></h3>
+<p>A clean restart may not raise a transport error. The client notices the new server through the <code>signal_port</code> echoed on
+replies and re-subscribes; a failed exchange takes the explicit <code>_reconnect()</code> path instead.</p>
+<pre class="mermaid"><code>sequenceDiagram
+    participant client as Device Client
+    participant old as Old Server
+    participant new as New Server
 
-    client-&gt;&gt;+server: PROPERTY_SET
-    server-&gt;&gt;server: some_property setter()
-    server-&gt;&gt;-client: result
-
-    client--&gt;&gt;-other: result
-</code></pre>
+    Note over client, old: normal traffic with request_id correlation
+    client-&gt;&gt;old: METHOD_CALL (id=1)
+    old--xclient: connection lost / no reply
+    Note over client: _exchange() resets the socket, state back to IDLE
+    client-&gt;&gt;client: _request() → _reconnect(): reset socket + _ensure_ready()
+    client-&gt;&gt;+new: GET_INVENTORY (id=2)
+    new-&gt;&gt;-client: inventory + signal_port (id=2)
+    Note over client: state = IDLE, receiver restarted if PUB port changed
+    client-&gt;&gt;+new: METHOD_CALL (id=3)
+    new-&gt;&gt;-client: result (id=3)
+    Note over client: replies with id != 3 are discarded as stale</code></pre>
 
 
 
