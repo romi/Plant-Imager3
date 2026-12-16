@@ -5,6 +5,11 @@ This module provides a lightweight RPC framework built on top of ZeroMQ.
 It supports method execution (both JSON-serializable and binary buffers),
 property proxying, and a publish-subscribe signaling mechanism.
 
+Clients boot disconnected and handshake lazily on first use. Requests carry a
+unique id that servers echo; stale replies are discarded. Server dispatch and
+the registry loop guarantee one reply per request, and client calls run under
+an explicit state machine guarded by runtime contracts (``deal``).
+
 Classes
 -------
 NoResult
@@ -30,13 +35,17 @@ import weakref
 from enum import StrEnum
 from functools import partial
 from functools import wraps
-from threading import Lock
+from queue import Empty
+from queue import Queue
+from threading import RLock
 from threading import Thread
 from typing import Any
 from typing import Callable
+from uuid import uuid4
 from weakref import WeakMethod
 from weakref import finalize
 
+import deal
 import zmq
 from decorator import decorate
 from zmq import ZMQBindError
@@ -50,9 +59,12 @@ from plantimager.commons.systemd import notify_watchdog
 from plantimager.commons.utils import coerce_to_generic
 from plantimager.commons.utils import is_instance_of_generic
 
-__all__ = ["RPCClient", "RPCServer", "RPCProperty", "RPCSignal", "NoResult"]
+__all__ = ["RPCClient", "RPCServer", "RPCProperty", "RPCSignal", "NoResult", "ClientState", "RPCStateError"]
 
 logger = create_logger("RPC", level=logging.INFO)
+
+PROPERTY_TIMEOUT_MS = 10000
+CLIENT_TIMEOUT_GRACE_MS = 500
 
 
 class RPCEvents(StrEnum):
@@ -67,6 +79,42 @@ class RPCEvents(StrEnum):
     STOP_SERVER = "STOP_SERVER"
     INIT_SIGNALS_HANDLING = "INIT_SIGNALS_HANDLING"
     EMIT_SIGNAL = "EMIT_SIGNAL"
+
+
+class ClientState(StrEnum):
+    """States of the client request/response state machine.
+
+    ``DISCONNECTED`` is the weakest legal state: construction never contacts
+    the server. ``IDLE`` means the inventory and signal subscription are ready
+    and a request may be sent. ``WAITING_REPLY`` is owned by the thread inside
+    :meth:`RPCClient._exchange`; ``RECONNECTING`` is the handshake state after
+    a transport failure. The transition guards make a desynchronized REQ
+    socket an invariant violation instead of a silent wrong reply.
+    """
+
+    DISCONNECTED = "DISCONNECTED"
+    IDLE = "IDLE"
+    WAITING_REPLY = "WAITING_REPLY"
+    RECONNECTING = "RECONNECTING"
+
+
+class RPCStateError(RuntimeError):
+    """Raised when a request is attempted from an illegal client state."""
+
+
+def _may_send(self, package: dict, timeout: int | None, multipart: bool) -> bool:
+    """Contract: a send may only start from IDLE or the reconnect handshake."""
+    return self._state in (ClientState.IDLE, ClientState.RECONNECTING)
+
+
+def _still_sendable(self, package: dict, timeout: int | None, multipart: bool, result) -> bool:
+    """Contract: a request cycle restores its pre-send state on exit."""
+    return self._state in (ClientState.IDLE, ClientState.RECONNECTING)
+
+
+def _one_reply_sent(self, request: dict, result: int) -> bool:
+    """Contract: every dispatched request produces exactly one reply."""
+    return result == 1
 
 
 url_parser = re.compile(r"([a-zA-Z]*)://([a-zA-Z.0-9]*):?(\d*)")
@@ -524,18 +572,14 @@ class RPCSignalReceiver(Thread):
 
         Notes
         -----
-        - If the `"blocking"` flag in the request is `True`, the signal emission is
-          performed before sending back a success response. Otherwise, the success
-          response is sent immediately, and the signal emission happens afterward.
+        - Signals with no local proxy are logged and ignored, and a failing
+          callback is logged without stopping the loop. The receiver must keep
+          running for the lifetime of the client regardless of server signals.
 
         Raises
         ------
-        KeyError
-            If the incoming request JSON does not contain the required keys.
         zmq.ZMQError
-            If there is an issue receiving or sending data via the ZeroMQ socket.
-        RuntimeError
-            If an error occurs while emitting a signal.
+            If there is an issue receiving data via the ZeroMQ socket.
 
         Examples
         --------
@@ -561,8 +605,17 @@ class RPCSignalReceiver(Thread):
                     continue
                 signal = request["signal"]
                 args = request["args"]
+                local_signal = self.signals.get(signal)
+                if local_signal is None:
+                    # A server may expose signals this client does not proxy;
+                    # unknown topics must not kill the receiver thread (P5).
+                    logger.warning(f"Ignoring unknown signal {signal}")
+                    continue
                 logger.debug(f"Emitting signal {signal} with args {args}")
-                self.signals[signal].emit(*args)
+                try:
+                    local_signal.emit(*args)
+                except Exception as exc:
+                    logger.error(f"Failed to emit signal {signal}: {exc}")
         finally:
             try:
                 self.socket.close(linger=0)
@@ -589,6 +642,11 @@ class RPCClient:
     To use this, create a subclass that inherits from both a target interface
     and this class, and decorate it with `@RPCClient.register_interface`.
 
+    Construction never contacts the server: the first call performs the
+    inventory/signal handshake (lazy boot), so a client can outlive a server
+    restart. All socket work is serialized under :attr:`_lock` and performed
+    through the :attr:`_state` state machine.
+
     Attributes
     ----------
     context : zmq.Context
@@ -597,6 +655,12 @@ class RPCClient:
         The full URL (e.g., ``tcp://127.0.0.1:5555``) of the target RPC server.
     socket : zmq.Socket
         A ``REQ`` socket connected to ``url`` used for all RPC communication.
+    _state : ClientState
+        Current state of the request/response state machine.
+    _timeout : int
+        Handshake and request timeout in milliseconds.
+    _cleanup_state : dict
+        Mutable state read by the finalizer (socket and signal receiver).
     _json_methods : dict[str, int | None]
         Mapping of JSON‑serialisable remote method names to their timeout values
         (in milliseconds). Populated from the server inventory.
@@ -630,64 +694,50 @@ class RPCClient:
             The ZeroMQ context used for networking.
         url : str
             The URL of the target RPC server to connect to.
+        timeout : int, optional
+            Handshake and request timeout in milliseconds. Defaults to 1000.
+
+        Notes
+        -----
+        No request is sent here. The inventory and signal subscription are
+        fetched on first use by :meth:`_ensure_ready`, which makes a client
+        constructible before its server is running.
         """
         super().__init__()
         self.context: zmq.Context = context
         self.url: str = url
+        self._timeout = timeout
         self.socket: zmq.Socket = context.socket(zmq.REQ)
         self.socket.setsockopt(zmq.LINGER, 0)
         self.socket.connect(self.url)
-        self._lock: Lock = Lock()
+        self._lock: RLock = RLock()
+        self._state = ClientState.DISCONNECTED
+        if not hasattr(self, "_interface"):
+            self._interface = "RPCClient"
 
-        # replacing class attribute signals with instance signals
+        # Inventory fields are populated by the lazy handshake.
+        self._json_methods: dict[str, int | None] = {}
+        self._buffer_methods: dict[str, int | None] = {}
+        self._properties: list = []
+        self._signals: dict[str, RPCSignal] = {}
+        self.name: str = ""
+        self.own_address: str = ""
+        self.peer_address: str = ""
+        self._signal_receiver: RPCSignalReceiver | None = None
+        self._signal_port: int | None = None
+
+        # Replacing class attribute signals with instance signals.
         for base in self.__class__.__bases__:
             for key, value in base.__dict__.items():
                 if isinstance(value, RPCSignal):
                     setattr(self, key, copy.deepcopy(value))
 
-        # Getting RPCServer inventory
-        logger.debug("--> Getting Inventory")
-        self.socket.send_json({
-            "event": RPCEvents.GET_INVENTORY
-        })
-        if self.socket.poll(timeout=timeout, flags=zmq.POLLIN) == 0:
-            logger.error("Failed to get inventory. Server did not respond.")
-            raise TimeoutError("Failed to get inventory.")
-        reply = self.socket.recv_json()
-        logger.debug(f"Got inv: {reply}", )
-        self._json_methods: dict[str, int | None] = reply["json_methods"]
-        self._buffer_methods: dict[str, int | None] = reply["buffer_methods"]
-        self._signals = {sig: getattr(self, sig) for sig in reply["signals"] if hasattr(self, sig)}
-        self._properties: list = reply["properties"]
-        self.name: str = reply["name"]
-        logger.debug("<-- Inventory Received")
+        # The finalizer reads mutable state so sockets/receivers created by a
+        # later handshake are cleaned up too.
+        self._cleanup_state = {"socket": self.socket, "signal_receiver": None}
 
-        # If signals initiate
-        self._signal_receiver = None
-        if self._signals:
-            logger.info("Initializing signal handling")
-            logger.debug("--> Initializing Signals Handling")
-            self.socket.send_json({"event": RPCEvents.INIT_SIGNALS_HANDLING})
-
-            if self.socket.poll(timeout=timeout, flags=zmq.POLLIN) == 0:
-                logger.error("Failed to initialize signals. Server did not respond.")
-                raise TimeoutError("Failed to initialize signals.")
-            reply = self.socket.recv_json()
-            if not reply["success"]:
-                raise RuntimeError("INIT_SIGNALS_HANDLING failed")
-
-            signal_port = reply["signal_port"]
-            proto, addr, _ = url_parser.search(self.url).groups()
-            self._signal_receiver = RPCSignalReceiver(
-                context=self.context,
-                url=f"{proto}://{addr}:{signal_port}",
-                signals=self._signals
-            )
-            self._signal_receiver.daemon = True
-            self._signal_receiver.start()
-            logger.info("<-- Successfully initialized signal handling")
-
-        def _finalizer(sock, receiver):
+        def _finalizer(state):
+            sock = state["socket"]
             try:
                 sock.close(linger=0)
             except Exception:
@@ -695,12 +745,13 @@ class RPCClient:
                     sock.close()
                 except Exception:
                     pass
+            receiver = state["signal_receiver"]
             if receiver:
                 receiver.stop()
                 receiver.join(2)
             logger.debug("Client finalized")
 
-        finalize(self, _finalizer, self.socket, self._signal_receiver)
+        finalize(self, _finalizer, self._cleanup_state)
 
     @classmethod
     def register_interface(cls, interface: type):
@@ -751,6 +802,135 @@ class RPCClient:
 
         return _decorator
 
+    @deal.ensure(lambda self, result: self._state == ClientState.IDLE)
+    def _ensure_ready(self):
+        """Handshake with the server on first use, or after a reset.
+
+        Caller must hold :attr:`_lock`. A successful handshake leaves the
+        client ``IDLE``: inventory loaded and signal receiver started (P4/P5).
+        A failed handshake returns the client to ``DISCONNECTED`` so the next
+        call retries instead of reusing a poisoned REQ socket.
+        """
+        if self._state != ClientState.DISCONNECTED:
+            return
+        self._state = ClientState.RECONNECTING
+        try:
+            logger.debug("--> Getting Inventory")
+            reply = self._exchange({"event": RPCEvents.GET_INVENTORY}, self._timeout, False)
+            self._json_methods = reply["json_methods"]
+            self._buffer_methods = reply["buffer_methods"]
+            self._signals = {sig: getattr(self, sig) for sig in reply["signals"] if hasattr(self, sig)}
+            self._properties = reply["properties"]
+            self.name = reply["name"]
+            self.own_address = reply.get("own_address", "")
+            self.peer_address = reply.get("peer_address", "")
+            self._signal_port = reply["signal_port"]
+            self._start_signal_receiver(self._signal_port)
+            logger.debug("<-- Inventory Received")
+            self._state = ClientState.IDLE
+        except Exception:
+            self._state = ClientState.DISCONNECTED
+            raise
+
+    def _start_signal_receiver(self, signal_port: int):
+        """Start the SUB receiver at the port advertised in the inventory.
+
+        The server binds its PUB socket once, so the port comes with the
+        inventory and no second INIT_SIGNALS_HANDLING round trip is needed.
+        An existing receiver is stopped first, making this safe on reconnect.
+        """
+        if self._signal_receiver is not None:
+            self._signal_receiver.stop()
+            self._signal_receiver.join(2)
+            self._signal_receiver = None
+        if not self._signals:
+            return
+        proto, addr, _ = url_parser.search(self.url).groups()
+        receiver = RPCSignalReceiver(
+            context=self.context,
+            url=f"{proto}://{addr}:{signal_port}",
+            signals=self._signals,
+        )
+        receiver.daemon = True
+        receiver.start()
+        self._signal_receiver = receiver
+        self._cleanup_state["signal_receiver"] = receiver
+
+    @deal.pre(_may_send, exception=RPCStateError)
+    @deal.ensure(_still_sendable)
+    def _exchange(self, package: dict, timeout: int | None, multipart: bool):
+        """Send one request and return its correlated reply.
+
+        Parameters
+        ----------
+        package : dict
+            Request event and payload; a fresh ``request_id`` is added.
+        timeout : int or None
+            Maximum wait in milliseconds; ``None`` waits indefinitely.
+        multipart : bool
+            When True return raw reply frames (buffer method), else JSON.
+
+        Returns
+        -------
+        dict or list[zmq.Frame]
+            The reply whose ``request_id`` matches the outstanding request.
+
+        Raises
+        ------
+        RPCStateError
+            If called outside IDLE/RECONNECTING (the send guard).
+        TimeoutError
+            If no matching reply arrives before ``timeout``; the socket is
+            reset so the next request starts from a clean REQ state.
+
+        Notes
+        -----
+        Caller holds :attr:`_lock`. Replies carrying any other id are stale
+        (e.g. from a server that died mid-request) and are discarded, never
+        mis-attributed to this call. State is restored in ``finally`` so a
+        failed exchange cannot strand the client in ``WAITING_REPLY``.
+        """
+        request_id = uuid4().hex
+        package = dict(package, request_id=request_id)
+        previous = self._state
+        self._state = ClientState.WAITING_REPLY
+        try:
+            if self.socket.poll(timeout=1000, flags=zmq.POLLOUT) == 0:
+                raise TimeoutError(f"Proxy of {self._interface} at {self.url} did not respond")
+            self.socket.send_json(package, flags=zmq.NOBLOCK)
+            deadline = None if timeout is None else time.monotonic() + max(1, timeout) / 1000
+            while True:
+                remaining = 1000 if deadline is None else max(1, int((deadline - time.monotonic()) * 1000))
+                if self.socket.poll(timeout=remaining, flags=zmq.POLLIN) == 0:
+                    raise TimeoutError(f"Proxy of {self._interface} at {self.url} did not respond")
+                if multipart:
+                    frames = self.socket.recv_multipart(copy=False)
+                    reply_id = json.loads(frames[0].bytes).get("request_id")
+                else:
+                    reply = self.socket.recv_json()
+                    reply_id = reply.get("request_id")
+                if reply_id not in (None, request_id):
+                    logger.warning(f"Discarding stale reply {reply_id} for request {request_id}")
+                    continue
+                return frames if multipart else reply
+        except (TimeoutError, zmq.ZMQError):
+            self._reset_socket()
+            raise
+        finally:
+            self._state = previous
+
+    @deal.ensure(lambda self, result: self._state == ClientState.IDLE)
+    def _reconnect(self):
+        """Reset the socket and redo the handshake after a transport failure.
+
+        Caller holds :attr:`_lock`. This is the single transparent retry: the
+        caller re-sends its request once against the freshly handshaken peer.
+        """
+        logger.warning(f"Reconnecting to {self.url}")
+        self._reset_socket()
+        self._state = ClientState.DISCONNECTED
+        self._ensure_ready()
+
     @staticmethod
     def _method_proxy(func: Callable, self, *args, **kwargs) -> Any:
         params = {
@@ -774,45 +954,88 @@ class RPCClient:
         print(trace, file=sys.stderr, end="")
         print("<------------", file=sys.stderr)
 
+    def _request(self, package: dict, timeout: int | None, multipart: bool, retry: bool = True):
+        """Run one request with lazy handshake and a single reconnect retry.
+
+        Parameters
+        ----------
+        package : dict
+            Request fields (event, method/property/value).
+        timeout : int or None
+            Maximum reply wait in milliseconds.
+        multipart : bool
+            Whether the reply is a buffer/multipart message.
+        retry : bool, optional
+            Internal flag; the retry attempt passes ``False``.
+
+        Returns
+        -------
+        dict or list[zmq.Frame]
+            The correlated reply from the server.
+
+        Raises
+        ------
+        TimeoutError
+            If both the first attempt and the post-reconnect retry fail.
+
+        Notes
+        -----
+        A transport failure (timeout or ZMQ error) resets the socket,
+        re-handshakes and re-sends the request once. A server-reported
+        method timeout is a normal reply and is handled by the caller, never
+        retried here.
+        """
+        with self._lock:
+            try:
+                self._ensure_ready()
+                reply = self._exchange(package, timeout, multipart)
+                if isinstance(reply, dict):
+                    port = reply.get("signal_port")
+                    if port is not None and port != self._signal_port:
+                        # A clean server restart may not produce a transport
+                        # error, so detect the new PUB endpoint from the reply
+                        # and re-subscribe instead of silently losing signals.
+                        logger.info(f"Server signal port changed to {port}; restarting receiver")
+                        self._signal_port = port
+                        self._start_signal_receiver(port)
+                return reply
+            except (TimeoutError, zmq.ZMQError) as exc:
+                if not retry:
+                    raise
+                logger.warning(f"Request to {self.url} failed ({exc}); reconnecting and retrying once")
+                self._reconnect()
+                return self._request(package, timeout, multipart, retry=False)
+
     def _property_getter_proxy(self, property_name: str) -> Any:
         """Fetch a property value from the remote server.
 
         Notes
         -----
-        Serialized under :attr:`_lock` so the send/receive cycle on the
-        shared REQ socket is atomic. Without this, concurrent callers (e.g.
-        the WebUI's Dash callbacks running in a thread pool) interleave
-        requests on the same socket, corrupting the ZMQ REQ state machine
-        and causing spurious timeouts.
+        Uses the same correlated, reconnect-aware request path as
+        :meth:`execute`; a timeout now resets the socket instead of leaving
+        the REQ state machine poisoned for every later call (P2).
         """
         package = {
             "event": RPCEvents.PROPERTY_GET,
             "property": property_name
         }
         logger.debug(f"getting property {property_name}")
-        with self._lock:
-            self.socket.send_json(package, flags=zmq.NOBLOCK)
-            if self.socket.poll(timeout=10000, flags=zmq.POLLIN) == 0:
-                logger.warning(f"Timeout reached, proxy of {self._interface} at {self.url} did not respond")
-                return NoResult("Timeout reached", "")
-            reply = self.socket.recv_json()
+        reply = self._request(package, PROPERTY_TIMEOUT_MS, False)
         if reply["success"]:
             return reply["value"]
-        else:
-            err, traceback_ = reply["error"], reply["traceback"]
-            logger.error(f"Failed to get property {property_name} on remote due to {err}")
-            if logger.level == logging.DEBUG:
-                RPCClient._print_traceback_from_remote(traceback_)
-            return NoResult(err, traceback_)
+        err, traceback_ = reply["error"], reply.get("traceback", "")
+        logger.error(f"Failed to get property {property_name} on remote due to {err}")
+        if logger.level == logging.DEBUG:
+            RPCClient._print_traceback_from_remote(traceback_)
+        return NoResult(err, traceback_)
 
     def _property_setter_proxy(self, value: Any, property_name: str) -> None:
         """Set a property value on the remote server.
 
         Notes
         -----
-        Serialized under :attr:`_lock` so the send/receive cycle on the
-        shared REQ socket is atomic. See :meth:`_property_getter_proxy` for
-        the rationale.
+        See :meth:`_property_getter_proxy`: property calls share the same
+        state machine and retry behaviour as method calls.
         """
         package = {
             "event": RPCEvents.PROPERTY_SET,
@@ -820,15 +1043,10 @@ class RPCClient:
             "value": value
         }
         logger.debug(f"setting property {property_name} to {value}")
-        with self._lock:
-            self.socket.send_json(package, flags=zmq.NOBLOCK)
-            if self.socket.poll(timeout=10000, flags=zmq.POLLIN) == 0:
-                logger.warning(f"Timeout reached, proxy of {self._interface} at {self.url} did not respond")
-                return
-            reply = self.socket.recv_json()
+        reply = self._request(package, PROPERTY_TIMEOUT_MS, False)
         if not reply["success"]:
-            err, traceback_ = reply["error"], reply["traceback"]
-            logger.error(f"Failed to get property {property_name} on remote due to {err}")
+            err, traceback_ = reply["error"], reply.get("traceback", "")
+            logger.error(f"Failed to set property {property_name} on remote due to {err}")
             if logger.level == logging.DEBUG:
                 RPCClient._print_traceback_from_remote(traceback_)
 
@@ -853,7 +1071,8 @@ class RPCClient:
         Raises
         ------
         TimeoutError
-            If the server does not respond within the configured timeout.
+            If the transport fails twice, or the server reports that the
+            method exceeded its registered timeout.
 
         Notes
         -----
@@ -862,42 +1081,36 @@ class RPCClient:
         ZMQ REQ sockets are not thread-safe: concurrent send/receive
         interleaving corrupts the socket state machine and surfaces as a
         `POLLOUT`/`POLLIN` timeout even when the server is healthy.
+
+        The first call also performs the inventory/signal handshake. A small
+        grace margin is added to the registered per-method timeout so the
+        server's explicit timeout reply wins the race over the client poll.
         """
+        with self._lock:
+            self._ensure_ready()
+            multipart = method_name in self._buffer_methods
+            registry = self._buffer_methods if multipart else self._json_methods
+            timeout = registry.get(method_name, self._timeout)
+            wait = None if timeout is None else timeout + CLIENT_TIMEOUT_GRACE_MS
         package = {
             "event": RPCEvents.METHOD_CALL,
             "method": method_name,
             "params": params,
         }
-        with self._lock:
-            if self.socket.poll(timeout=1000, flags=zmq.POLLOUT) == 0:
-                logger.error(f"Proxy of {self._interface} at {self.url} did not respond")
-                self._reset_socket()
-                raise TimeoutError(f"Proxy of {self._interface} at {self.url} did not respond")
-            logger.debug(f"Executing {package}")
-            self.socket.send_json(package, flags=zmq.NOBLOCK)
-
-            if method_name in self._json_methods:
-                if self.socket.poll(timeout=self._json_methods[method_name], flags=zmq.POLLIN) == 0:
-                    logger.error(f"Proxy of {self._interface} at {self.url} did not respond")
-                    self._reset_socket()
-                    raise TimeoutError(f"Proxy of {self._interface} at {self.url} did not respond")
-                reply = self.socket.recv_json()
-                if reply["success"]:
-                    return True, reply["result"]
-                else:
-                    return False, (reply["error"], reply["traceback"])
-            elif method_name in self._buffer_methods:
-                if self.socket.poll(timeout=self._buffer_methods[method_name], flags=zmq.POLLIN) == 0:
-                    logger.error(f"Proxy of {self._interface} at {self.url} did not respond")
-                    self._reset_socket()
-                    raise TimeoutError(f"Proxy of {self._interface} at {self.url} did not respond")
-                reply_frames: list[zmq.Frame] = self.socket.recv_multipart(copy=False)
-                buffer_info = json.loads(reply_frames[0].bytes)
-                if "error" in buffer_info:
-                    return False, (buffer_info["error"], buffer_info["traceback"])
-                else:
-                    return True, (reply_frames[1].buffer, buffer_info)
-        return False, (Warning(f"Unknown method {method_name}"), "")
+        logger.debug(f"Executing {package}")
+        reply = self._request(package, wait, multipart)
+        if multipart:
+            info = json.loads(reply[0].bytes)
+            if info.get("timeout"):
+                raise TimeoutError(info.get("error", "Method timed out"))
+            if "error" in info:
+                return False, (info["error"], info.get("traceback", ""))
+            return True, (reply[1].buffer, info)
+        if reply.get("timeout"):
+            raise TimeoutError(reply.get("error", "Method timed out"))
+        if reply["success"]:
+            return True, reply["result"]
+        return False, (reply["error"], reply.get("traceback", ""))
 
     def _reset_socket(self):
         """Reset REQ socket after timeout to avoid REQ/REP desync."""
@@ -916,6 +1129,7 @@ class RPCClient:
             self.socket = self.context.socket(zmq.REQ)
             self.socket.setsockopt(zmq.LINGER, 0)
             self.socket.connect(self.url)
+            self._cleanup_state["socket"] = self.socket
         except Exception as e:
             logger.error(f"Failed to reset socket: {e}")
 
@@ -923,27 +1137,26 @@ class RPCClient:
         """
         Request the connected RPC server to shut down.
 
-        Sends a non-blocking `STOP_SERVER` event to the remote server.
-        If the server responds, it logs the reply.
+        Sends a `STOP_SERVER` event to the remote server and logs the reply.
+        If this client never handshook, there is nothing to stop.
 
         Notes
         -----
         Serialized under :attr:`_lock` for the same reason as
         :meth:`execute`: it touches the shared REQ socket and must not
-        interleave with concurrent requests from other threads.
+        interleave with concurrent requests from other threads. A dead server
+        is treated as already stopped rather than as an error.
         """
         logger.info(f"Stopping server {self.url}")
         with self._lock:
-            if self.socket.poll(timeout=1000, flags=zmq.POLLOUT) == 0:
+            if self._state == ClientState.DISCONNECTED:
+                logger.info(f"Server {self.url} was never contacted; nothing to stop")
+                return
+            try:
+                reply = self._exchange({"event": RPCEvents.STOP_SERVER}, 1000, False)
+            except (TimeoutError, zmq.ZMQError):
                 logger.info(f"Server {self.url} could not be joined (might already be dead)")
                 return
-            self.socket.send_json({
-                "event": RPCEvents.STOP_SERVER
-            }, flags=zmq.NOBLOCK)
-            if self.socket.poll(timeout=1000, flags=zmq.POLLIN) == 0:
-                logger.info(f"Server {self.url} did not respond (might already be dead)")
-                return
-            reply = self.socket.recv_json()
         logger.debug(f"Got stop reply {reply}")
 
 
@@ -966,10 +1179,8 @@ class RPCServer:
         The url should include the port in the form ``tcp://<ip>:<port>``.
     alive_timeout : int
         Timeout (in seconds) used for ``alive`` checks against the device
-        registry. If the server cannot be reached for three consecutive checks
-        it is considered dead and will stop serving.    uuid : str | None
-        Unique identifier provided by the registry.  ``None`` until the server
-        is registered.
+        registry. An unreachable registry is logged but never stops the
+        server; a registry restart is handled by re-registering (L1).
     uuid : str | None
         Unique identifier provided by the registry.  ``None`` until the server
         is registered.
@@ -983,7 +1194,7 @@ class RPCServer:
         been processed.
     _unreachable_counter : int
         Counter of consecutive failed ``alive`` checks against the registry.
-        When the count reaches ``3`` the server is considered dead and will stop serving.
+        It is diagnostic only: blips must not stop the server (L1).
     _json_methods : dict[str, Callable]
         Mapping of method names to the underlying callables that are exposed as
         JSON‑based RPC procedures.
@@ -1001,8 +1212,9 @@ class RPCServer:
         The TCP port selected by :meth:`_bind_socket`. If the ``url`` does not
         contain an explicit port, a random one in the range 10000-12000 is
         chosen.
-    _signal_socket : zmq.Socket[zmq.REQ] | None
-        Socket used for sending signal notifications to the client.
+    _signal_socket : zmq.Socket[zmq.PUB] | None
+        Socket used for publishing signal notifications to clients; bound once
+        at construction so its port can be advertised in the inventory.
     _stop : bool
         Flag controlling the termination of :meth:`serve_forever`.
     _dead : bool
@@ -1043,10 +1255,12 @@ class RPCServer:
         # Initialize internals
         self._initialize_rpc_members()
         self._socket, self.port = self._bind_socket(url)
-        self._signal_socket: zmq.Socket[zmq.REQ] | None = None
+        self._signal_socket: zmq.Socket[zmq.PUB] | None = None
+        self._signal_port: int | None = None
         self._stop = False
 
         self._setup_lifecycle_cleanup()
+        self._bind_signal_socket()
         self._dead = False
 
     def _initialize_rpc_members(self):
@@ -1089,6 +1303,28 @@ class RPCServer:
 
         logger.debug(f"RPCServer of type {type(self)} bound to {ip_addr} on port {port}")
         return socket, port
+
+    def _bind_signal_socket(self):
+        """Bind the PUB socket once and connect the signal forwarders.
+
+        Binding here (rather than on the first INIT_SIGNALS_HANDLING request)
+        lets :meth:`_handle_get_inventory` advertise ``signal_port``, so a
+        reconnecting client needs only one handshake round trip and the PUB
+        endpoint never moves underneath an existing subscriber.
+        """
+        if self._signal_socket is not None:
+            return
+        self._signal_socket = self.context.socket(zmq.PUB)
+        self._signal_socket.setsockopt(zmq.LINGER, 0)
+        protocol, addr, _ = url_parser.search(self.url).groups()
+        self._signal_port = self._signal_socket.bind_to_random_port(f"{protocol}://{addr}")
+        self._cleanup_state["signal_socket"] = self._signal_socket
+
+        weak_send_signal = WeakMethod(self._send_signal)
+        for sig_name, sig in self._signals.items():
+            sig.connect(
+                lambda *args, _sig_name=sig_name, **kwargs: weak_send_signal()(_sig_name, *args, **kwargs)
+            )
 
     def _setup_lifecycle_cleanup(self):
         """Configures weakref finalizer to handle cleanup without capturing 'self'."""
@@ -1263,6 +1499,124 @@ class RPCServer:
         else:
             return [json.dumps(buffer_info).encode("utf-8"), buffer]
 
+    def _invoke(self, method: Callable, params: dict, timeout_ms: int | None, multipart: bool):
+        """Call a registered method, enforcing its registered timeout (L2).
+
+        Parameters
+        ----------
+        method : Callable
+            Bound RPC method implementation.
+        params : dict
+            ``args``/``kwargs`` mapping from the request.
+        timeout_ms : int or None
+            Maximum time to wait for the method; ``None`` calls it inline.
+        multipart : bool
+            Whether the method returns a buffer reply.
+
+        Returns
+        -------
+        dict or list[bytes]
+            JSON reply or multipart frames, including an explicit timeout
+            error reply when the deadline expires.
+
+        Notes
+        -----
+        A worker thread keeps a hung method from stalling the serve loop, so
+        the watchdog keeps being fed and other requests can still be served.
+        Python cannot kill a thread: a genuinely hung worker is left as a
+        daemon, and systemd's watchdog remains the last resort for that case.
+        """
+        if timeout_ms is None:
+            return self._exec_buffer(method, params) if multipart else self._exec_json(method, params)
+
+        result: Queue = Queue(maxsize=1)
+
+        def worker():
+            try:
+                reply = self._exec_buffer(method, params) if multipart else self._exec_json(method, params)
+                result.put((reply, None))
+            except Exception as exc:
+                result.put((None, exc))
+
+        thread = Thread(target=worker, daemon=True, name=f"rpc-{method.__name__}")
+        thread.start()
+        try:
+            reply, error = result.get(timeout=timeout_ms / 1000)
+        except Empty:
+            err = f"Method {method.__name__} timed out after {timeout_ms}ms"
+            logger.warning(err)
+            if multipart:
+                return [json.dumps({"success": False, "error": err, "traceback": "", "timeout": True}).encode("utf-8")]
+            return {"success": False, "error": err, "traceback": "", "timeout": True}
+        if error is not None:
+            return self._make_error_reply(error, method.__name__)
+        return reply
+
+    @deal.ensure(_one_reply_sent)
+    def _dispatch(self, request: dict) -> int:
+        """Dispatch one request and send exactly one reply.
+
+        Parameters
+        ----------
+        request : dict
+            Parsed request, including an optional ``request_id`` to echo.
+
+        Returns
+        -------
+        int
+            Number of replies sent; the postcondition requires exactly one.
+
+        Notes
+        -----
+        Unknown events and handler errors get an explicit error reply, so a
+        client is never left waiting for a reply that will not arrive (the
+        wire contract). A broken peer that disappeared before the reply is
+        logged rather than propagated into the serve loop.
+        """
+        event = request.get("event")
+        request_id = request.get("request_id")
+        replied = 0
+        try:
+            t0 = time.monotonic()
+            match event:
+                case RPCEvents.GET_INVENTORY:
+                    self._send_reply(self._handle_get_inventory(), request_id=request_id)
+                    replied = 1
+                case RPCEvents.INIT_SIGNALS_HANDLING:
+                    self._send_reply(self._handle_init_signal_handling(request), request_id=request_id)
+                    replied = 1
+                case RPCEvents.METHOD_CALL:
+                    reply, use_multipart = self._handle_method_call(request)
+                    self._send_reply(reply, use_multipart, request_id=request_id)
+                    replied = 1
+                case RPCEvents.PROPERTY_GET:
+                    self._send_reply(self._handle_property_get(request), request_id=request_id)
+                    replied = 1
+                case RPCEvents.PROPERTY_SET:
+                    self._send_reply(self._handle_property_set(request), request_id=request_id)
+                    replied = 1
+                case RPCEvents.STOP_SERVER:
+                    self._send_reply({"success": True}, request_id=request_id)
+                    replied = 1
+                    self._stop = True
+                case _:
+                    logger.warning(f"Unknown event type: {event}")
+                    self._send_reply(
+                        {"success": False, "error": f"Unsupported event {event}", "traceback": ""},
+                        request_id=request_id,
+                    )
+                    replied = 1
+            logger.debug(f"Event {event} treated in {time.monotonic() - t0}s")
+        except Exception as exc:
+            logger.error(f"Unexpected error while handling {event}: {exc}")
+            if replied == 0:
+                try:
+                    self._send_reply(self._make_error_reply(exc, str(event)), request_id=request_id)
+                except zmq.ZMQError:
+                    logger.warning("Client gone before the error reply could be sent")
+                replied = 1
+        return replied
+
     def stop_server(self):
         """
         Stop the server and unregister the device if it has been registered.
@@ -1311,13 +1665,11 @@ class RPCServer:
         received.
 
         The method enters a loop that repeatedly notifies the watchdog, checks the server's
-        liveness, waits for a request, and dispatches the request based on its ``event`` field.
-        Supported events include peer discovery, inventory retrieval, signal handling
-        initialization, method invocation, property access, and server shutdown. Upon receiving
-        a ``STOP_SERVER`` event the loop terminates, sockets are closed, and a log entry is
-        written.
-
-        If registered to the registry and the check_alive fails, exits the loop
+        liveness, waits for a request, and dispatches the request through
+        :meth:`_dispatch`. Supported events include inventory retrieval,
+        signal handling initialization, method invocation, property access,
+        and server shutdown. Upon a ``STOP_SERVER`` event the loop terminates,
+        sockets are closed, and a log entry is written.
 
         Returns
         -------
@@ -1326,14 +1678,15 @@ class RPCServer:
 
         Notes
         -----
-        * The private attribute ``_stop`` controls the loop termination. It is set to
-          ``True`` only when a ``STOP_SERVER`` request is processed.
-        * ``_socket`` and ``_signal_socket`` are closed during cleanup; if either attribute is
-          ``None`` the corresponding ``close`` call is skipped.
-        * ``notify_watchdog`` and ``_alive_check`` are called on every iteration to maintain
-          server health monitoring.
-        * The method assumes that ``_wait_for_request`` returns a mapping with an ``event``
-          key; a falsy return value causes the loop to continue without processing.
+        * ``_stop`` controls loop termination and is set only by ``STOP_SERVER``
+          or by :meth:`stop_server`. A registry blip no longer stops the loop
+          (L1); a timed-out method no longer stalls the watchdog feed (L2).
+        * ``_socket`` and ``_signal_socket`` are closed during cleanup; if either
+          attribute is ``None`` the corresponding ``close`` call is skipped.
+        * ``notify_watchdog`` and ``_alive_check`` are called on every iteration;
+          the latter re-registers after a registry restart but never exits.
+        * A malformed request or a broken peer is logged and skipped rather than
+          aborting the loop.
 
         See Also
         --------
@@ -1348,40 +1701,17 @@ class RPCServer:
         self._stop = False
         while not self._stop:
             notify_watchdog()
-            if not self._alive_check():
-                break
+            self._alive_check()  # L1: re-register on recovery, never self-destruct on blips
             request = self._wait_for_request()
             if not request:
                 continue
             try:
-                logger.debug(f"Received request: {request['event']}")
-                t0 = time.monotonic()
-                match request["event"]:
-                    case RPCEvents.GET_INVENTORY:
-                        reply = self._handle_get_inventory()
-                        self._send_reply(reply)
-                    case RPCEvents.INIT_SIGNALS_HANDLING:
-                        reply = self._handle_init_signal_handling(request)
-                        self._send_reply(reply)
-                    case RPCEvents.METHOD_CALL:
-                        reply, use_multipart = self._handle_method_call(request)
-                        self._send_reply(reply, use_multipart)
-                    case RPCEvents.PROPERTY_GET:
-                        reply = self._handle_property_get(request)
-                        self._send_reply(reply)
-                    case RPCEvents.PROPERTY_SET:
-                        reply = self._handle_property_set(request)
-                        self._send_reply(reply)
-                    case RPCEvents.STOP_SERVER:
-                        self._socket.send_json({"success": True})
-                        self._stop = True
-                logger.debug(f"Event {request['event']} treated in {time.monotonic() - t0}s")
+                logger.debug(f"Received request: {request.get('event')}")
+                self._dispatch(request)
             except Exception as exc:
-                logger.error(f"Unexpected error while handling request: {exc}")
-                # If we have a request, we can at least try to answer with a generic error.
-                if isinstance(request, dict) and "event" in request:
-                    self._send_reply(self._make_error_reply(exc, "serve_forever"))
-                break  # abort the loop - we are in an inconsistent state
+                # A broken request must not kill the loop; the watchdog still
+                # needs feeding and the next client must still be served.
+                logger.exception(f"Failed to dispatch request: {exc}")
 
         # cleanup
         if self._socket:
@@ -1523,6 +1853,7 @@ class RPCServer:
 
         See Also
         --------
+        _invoke : Enforce the registered method timeout (L2).
         _exec_json : Execute a method that returns a JSON‑serialisable payload.
         _exec_buffer : Execute a method that returns raw byte buffers.
         """
@@ -1530,11 +1861,11 @@ class RPCServer:
         params: dict[str, bytes] = request["params"]
         logger.debug(f"Executing {method} with params {params}")
         if method in self._json_methods:
-            reply = self._exec_json(getattr(self, method), params)
-            return reply, False  # use json
+            func = getattr(self, method)
+            return self._invoke(func, params, func._timeout, False), False
         elif method in self._buffer_methods:
-            reply = self._exec_buffer(getattr(self, method), params)
-            return reply, True  # use multipart
+            func = getattr(self, method)
+            return self._invoke(func, params, func._timeout, True), True
         else:
             err = f"Method {method} not implemented"
             logger.error(err)
@@ -1542,46 +1873,24 @@ class RPCServer:
 
     def _handle_init_signal_handling(self, request: dict) -> dict:
         """
-        Initialize ZeroMQ signal handling based on the supplied request.
+        Report the already-bound signal endpoint (kept for compatibility).
 
-        The method creates a ``REQ`` socket, connects it to the address and port
-        specified in ``request``, stores the socket in ``self._cleanup_state`` for
-        later cleanup, and registers a weak callback for each signal in
-        ``self._signals``. The weak callback forwards the signal name and any
-        positional or keyword arguments to ``_send_signal`` without creating a
-        reference cycle.
+        The PUB socket and signal forwarders are set up once by
+        :meth:`_bind_signal_socket` at construction, and the port is advertised
+        in the inventory. This event still answers legacy clients that ask for
+        it explicitly, but it performs no new binding and is safe to repeat.
 
         Parameters
         ----------
         request
-            Mapping containing the keys ``'address'`` (str) and ``'port'`` (int)
-            that specify the endpoint to which the signal socket should connect.
+            Unused request mapping; accepted so legacy clients keep working.
 
         Returns
         -------
         dict
-            ``{'success': True}`` indicating that the socket was successfully
-            created and all signal handlers were attached.
-
-        Raises
-        ------
-        KeyError
-            If ``request`` does not contain the required ``'address'`` or ``'port'``
-            entries.
+            ``{'success': True, 'signal_port': int}``.
         """
-        logger.info("Initializing signal handling")
-        if self._signal_socket is None:
-            self._signal_socket = self.context.socket(zmq.PUB)
-            self._signal_socket.setsockopt(zmq.LINGER, 0)
-            protocol, addr, _ = url_parser.search(self.url).groups()
-            self._signal_port = self._signal_socket.bind_to_random_port(f"{protocol}://{addr}")
-            self._cleanup_state["signal_socket"] = self._signal_socket
-
-        weak_send_signal = WeakMethod(self._send_signal)
-        for sig_name, sig in self._signals.items():
-            sig.connect(lambda *args, _sig_name=sig_name, **kwargs: weak_send_signal()(_sig_name, *args, **kwargs))
-
-        logger.info("Successfully initialized signal handling")
+        logger.info("Replying with signal handling port")
         return {"success": True, "signal_port": self._signal_port}
 
     def _handle_get_inventory(self) -> dict:
@@ -1598,6 +1907,7 @@ class RPCServer:
             - ``signals``: ``list`` of registered signal names.
             - ``properties``: ``list`` of RPCProperty names.
             - ``name``: ``str`` representing the RPC object's identifier.
+            - ``signal_port``: ``int`` PUB port for the client's SUB receiver.
         """
         logger.info("Sending inventory")
         response = {
@@ -1606,6 +1916,7 @@ class RPCServer:
             "signals": list(self._signals.keys()),
             "properties": list(self._rpc_properties.keys()),
             "name": self.name,
+            "signal_port": self._signal_port,
         }
         logger.debug(response)
         return response
@@ -1619,38 +1930,37 @@ class RPCServer:
         """
         Perform a health check to determine if the service is alive and registered.
 
-        This method sends an alive check request to the registry server. If the registry
-        is unreachable or does not recognize the current service, appropriate actions
-        are taken, such as logging errors or warnings and optionally re-registering
-        the service. If no registry address is provided, then no health check is performed.
+        This method sends an alive check request to the registry server. An
+        unreachable registry is only logged (a blip must not amplify into a
+        restart cycle); a registry that does not know this service triggers a
+        re-registration with the existing name and uuid (L1). Identity is
+        never wiped here, so the serve loop keeps running and keeps feeding
+        the watchdog through registry outages.
 
         Returns
         -------
         bool
-            A boolean value indicating the service's health status:
-            ``True`` if the service is deemed alive or no registry address is provided.
-            ``False`` if the registry is unreachable.
+            Always ``True``: liveness of the server no longer depends on the
+            registry being reachable. The return value is kept for callers
+            that still inspect it.
+
+        Notes
+        -----
+        ``_unreachable_counter`` is diagnostic only. A long registry outage is
+        eventually reconciled by the registry's own prune TTL, not by this
+        server stopping itself.
         """
         if self.registry_addr:
             res = send_alive_check(self.context, self.uuid, self.registry_addr, self.alive_timeout)
             if res == AliveCheckState.UNREACHABLE:
-                logger.warning("Check Alive failed. Got no response from registry.")
+                logger.warning("Check Alive failed. Got no response from registry; continuing to serve.")
                 self._unreachable_counter += 1
             elif res == AliveCheckState.UNKNOWN:
-                logger.warning(f"Check Alive failed. Registry at {self.registry_addr} does not know this service."
-                               f" Trying to reregister.")
+                logger.warning(f"Registry at {self.registry_addr} does not know this service. Re-registering.")
                 self.register_to_registry(self._type, self.name, self.registry_addr, False)
                 self._unreachable_counter = 0
-                return True
             else:
                 self._unreachable_counter = 0
-                return True
-            if self._unreachable_counter >= 3:
-                logger.error(f"Failed to reach registry {self._unreachable_counter} times.")
-                # removing name and uuid because the server is not registered anymore
-                self.name = ""
-                self.uuid = ""
-                return False
         return True
 
     # --------------------------------------------------------------------- #
@@ -1689,7 +1999,7 @@ class RPCServer:
         print(tb, file=sys.stderr)
         return {"success": False, "error": str(exc), "traceback": tb}
 
-    def _send_reply(self, msg: dict | list[bytes], multipart=False) -> None:
+    def _send_reply(self, msg: dict | list[bytes], multipart=False, request_id: str | None = None) -> None:
         """
         Send a reply message through the internal ZeroMQ socket.
 
@@ -1702,6 +2012,10 @@ class RPCServer:
         multipart
             When ``True`` use ``send_multipart``; otherwise use ``send_json``.
             Defaults to ``False``.
+        request_id : str or None, optional
+            Id of the request being answered. When present it is echoed in the
+            reply, along with the PUB ``signal_port``, so the client can
+            discard stale replies and notice a restarted server's signals.
 
         Returns
         -------
@@ -1714,6 +2028,14 @@ class RPCServer:
             Propagated from the underlying ZeroMQ socket if the send operation
             fails.
         """
+        if request_id is not None:
+            if multipart:
+                info = json.loads(bytes(msg[0]))
+                info["request_id"] = request_id
+                info["signal_port"] = self._signal_port
+                msg = [json.dumps(info).encode("utf-8"), *msg[1:]]
+            else:
+                msg = dict(msg, request_id=request_id, signal_port=self._signal_port)
         if multipart:
             self._socket.send_multipart(msg, copy=False)
         else:

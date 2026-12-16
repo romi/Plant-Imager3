@@ -4,6 +4,7 @@ from enum import StrEnum
 from typing import Callable, Literal
 from uuid import uuid1
 
+import deal
 import zmq
 from plantimager.commons.logging import create_logger
 
@@ -61,6 +62,16 @@ ACK_MSG = {
         "success": True,
     }
 }
+
+
+def _one_reply_sent(self, socket: zmq.Socket, event_type: str, payload: dict, result: int) -> bool:
+    """Contract: every registry request produces exactly one reply."""
+    return result == 1
+
+
+def _callbacks_drained(self, result) -> bool:
+    """Contract: firing callbacks drains the pending event queues."""
+    return not any(self._callback_events_to_process.values())
 
 UNSUPPORTED_MSG = {
     "event": EventType.UNSUPPORTED,
@@ -121,112 +132,160 @@ class DeviceRegistry(Thread):
 
     def run(self):
         """
-        Runs the main loop for the registry service, handling device registration, unregistration, and
-        device-related event callbacks. The service listens for messages using ZeroMQ (zmq) and processes
-        the events accordingly.
+        Run the registry service loop until :meth:`stop` is requested.
+
+        Each iteration prunes unhealthy devices, fires queued callbacks, and
+        handles at most one request. Any failure in a single iteration is
+        logged and skipped: the thread and its REP socket stay usable (L3).
+        If a reply is still pending when an exception occurs, a generic ACK is
+        sent so the peer cannot be left waiting on a desynchronized REQ/REP.
         """
         with self.context.socket(zmq.REP) as socket:
             socket.setsockopt(zmq.LINGER, 0)
             socket.bind(f"tcp://{self.addr}:{self.port}")
             logger.info(f"Starting registry on {self.addr}:{self.port}")
             while not self._stop_flag:
-                self._prune_unhealthy_devices()
-                # Fire callbacks for removed and added devices after responding back
-                for device_type, addr, name in self._callback_events_to_process["removed"]:
-                    for callback in self._device_removed_callbacks:
-                        callback(device_type, addr, name)
-                    logger.debug(f"Processed REMOVE callback for {device_type}, {addr}, {name}")
-                self._callback_events_to_process["removed"].clear()
-                for device_type, addr, name in self._callback_events_to_process["added"]:
-                    for callback in self._new_device_callbacks:
-                        callback(device_type, addr, name)
-                    logger.debug(f"Processed ADDED callback for {device_type}, {addr}, {name}")
-                self._callback_events_to_process["added"].clear()
+                pending_reply = False
+                try:
+                    self._prune_unhealthy_devices()
+                    self._fire_callbacks()
 
-                # in order for the thread to stop properly, it must not block indefinitely while waiting for
-                # a message, hence polling for 100 ms and continue-ing if timeout
-                if socket.poll(100) == 0:
-                    continue
-                message = socket.recv_json()
-                event_type: str = message["event"]
-                payload: dict = message["payload"]
-                logger.debug(f"Received event: {event_type}, {payload}")
-                match event_type:
-                    case EventType.REGISTER:
-                        device_type = payload["device_type"]
-                        addr = payload["addr"]
-                        proposed_name = payload["name"]
-                        overwrite = payload["overwrite"] if "overwrite" in payload else False
-                        name, uuid = self._handle_register(device_type, addr, proposed_name, overwrite=overwrite)
-                        socket.send_json({
-                            "event": EventType.REGISTER_ACK,
-                            "payload": {
-                                "name": name,
-                                "uuid": str(uuid),
-                            }
-                        })
-                    case EventType.UNREGISTER:
-                        uuid = payload["uuid"]
-                        if uuid in self.device_names:
-                            result = self._remove_device_by_uuid(uuid)
-                        else:
-                            result = False
-                            logger.warning(f"Device of id {uuid} not found in registry")
-                        socket.send_json({
-                            "event": EventType.ACK,
-                            "payload": {
-                                "req_event": EventType.UNREGISTER,
-                                "success": result,
-                            }
-                        })
-
-                    case EventType.CHECK_ALIVE:
-                        uuid = payload["uuid"]
-                        timeout = payload.get("alive_timeout", ALIVE_TIMEOUT)
-                        if uuid in self.device_health_timeout:
-                            self.device_health_timeout[uuid] = int(time.time()) + timeout
+                    # Poll briefly so stop() does not block on an idle socket.
+                    if socket.poll(100) == 0:
+                        continue
+                    message = socket.recv_json()
+                    pending_reply = True
+                    event_type: str = message["event"]
+                    payload: dict = message["payload"]
+                    logger.debug(f"Received event: {event_type}, {payload}")
+                    self._handle_event(socket, event_type, payload)
+                    pending_reply = False
+                except Exception as exc:
+                    logger.exception(f"Registry loop iteration failed: {exc}")
+                    if pending_reply:
+                        try:
                             socket.send_json({
                                 "event": EventType.ACK,
-                                "payload": {
-                                    "req_event": EventType.CHECK_ALIVE,
-                                    "success": True,
-                                }
+                                "payload": {"req_event": None, "success": False},
                             })
-                        else:
-                            socket.send_json({
-                                "event": EventType.ACK,
-                                "payload": {
-                                    "req_event": EventType.CHECK_ALIVE,
-                                    "success": False,
-                                }
-                            })
-                    case _:
-                        logger.warning(f"Unknown event type: {event_type}")
-                        socket.send_json({
-                            "event": EventType.UNSUPPORTED,
-                            "payload": {
-                                "req_event": event_type,
-                            }
-                        })
+                        except zmq.ZMQError:
+                            logger.warning("Could not send error reply to a broken peer")
+                        pending_reply = False
         logger.info(f"Registry stopped on {self.addr}:{self.port}")
+
+    @deal.ensure(_callbacks_drained)
+    def _fire_callbacks(self):
+        """Fire queued add/remove callbacks, isolating each failure (L3).
+
+        A callback that raises is logged and skipped; the remaining callbacks
+        and the registry loop still run. The caller's obligation (e.g.
+        ``AppBridge``'s "must return immediately") remains with the callback.
+        """
+        for key, callbacks, label in (
+            ("removed", self._device_removed_callbacks, "REMOVE"),
+            ("added", self._new_device_callbacks, "ADDED"),
+        ):
+            for device_type, addr, name in self._callback_events_to_process[key]:
+                for callback in callbacks:
+                    try:
+                        callback(device_type, addr, name)
+                    except Exception as exc:
+                        logger.exception(f"{label} callback failed for {name}: {exc}")
+                logger.debug(f"Processed {label} callback for {device_type}, {addr}, {name}")
+            self._callback_events_to_process[key].clear()
+
+    @deal.ensure(_one_reply_sent)
+    def _handle_event(self, socket: zmq.Socket, event_type: str, payload: dict) -> int:
+        """Handle one registry request and send exactly one reply.
+
+        Parameters
+        ----------
+        socket : zmq.Socket
+            The bound REP socket.
+        event_type : str
+            Value of the request's ``event`` field.
+        payload : dict
+            The request payload.
+
+        Returns
+        -------
+        int
+            Number of replies sent; the contract requires exactly one.
+        """
+        replied = 0
+        try:
+            match event_type:
+                case EventType.REGISTER:
+                    name, uuid = self._handle_register(
+                        payload["device_type"], payload["addr"], payload["name"],
+                        overwrite=payload.get("overwrite", False),
+                    )
+                    socket.send_json({
+                        "event": EventType.REGISTER_ACK,
+                        "payload": {"name": name, "uuid": str(uuid)},
+                    })
+                    replied = 1
+                case EventType.UNREGISTER:
+                    uuid = payload["uuid"]
+                    if uuid in self.device_names:
+                        result = self._remove_device_by_uuid(uuid)
+                    else:
+                        result = False
+                        logger.warning(f"Device of id {uuid} not found in registry")
+                    socket.send_json({
+                        "event": EventType.ACK,
+                        "payload": {"req_event": EventType.UNREGISTER, "success": result},
+                    })
+                    replied = 1
+                case EventType.CHECK_ALIVE:
+                    uuid = payload["uuid"]
+                    timeout = payload.get("alive_timeout", ALIVE_TIMEOUT)
+                    if uuid in self.device_health_timeout:
+                        self.device_health_timeout[uuid] = int(time.time()) + timeout
+                        success = True
+                    else:
+                        success = False
+                    socket.send_json({
+                        "event": EventType.ACK,
+                        "payload": {"req_event": EventType.CHECK_ALIVE, "success": success},
+                    })
+                    replied = 1
+                case _:
+                    logger.warning(f"Unknown event type: {event_type}")
+                    socket.send_json({
+                        "event": EventType.UNSUPPORTED,
+                        "payload": {"req_event": event_type},
+                    })
+                    replied = 1
+        except Exception as exc:
+            logger.exception(f"Failed to handle {event_type}: {exc}")
+            if replied == 0:
+                try:
+                    socket.send_json({
+                        "event": EventType.ACK,
+                        "payload": {"req_event": event_type, "success": False},
+                    })
+                except zmq.ZMQError:
+                    logger.warning("Could not send error reply to a broken peer")
+                replied = 1
+        return replied
 
     def _prune_unhealthy_devices(self):
         """
         Remove devices whose health timeout has expired.
 
         This internal helper scans the ``device_health_timeout`` mapping for
-        entries whose expiration timestamp is greater than the current Unix
+        entries whose expiration timestamp is earlier than the current Unix
         epoch time and removes the corresponding devices via
-        ``_remove_device_by_uuid``. It is typically invoked by a maintenance
-        routine to keep the device registry up‑to‑date.
+        ``_remove_device_by_uuid``. It is called at the top of every
+        :meth:`run` iteration to keep the registry up to date.
 
         Notes
         -----
         - The method operates on the ``device_health_timeout`` attribute, which
           maps device UUIDs (as strings) to integer expiration timestamps.
-        - Devices are removed only if their stored expiration time is **greater**
-          than the current time; adjust the comparison if the intended logic is
-          the opposite.
+        - Removal enqueues a ``removed`` callback event; callbacks themselves
+          are fired later by :meth:`_fire_callbacks`, off the request path.
         - This method is intended for internal use; external callers should
           prefer higher‑level APIs.
 
