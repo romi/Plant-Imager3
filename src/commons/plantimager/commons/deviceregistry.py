@@ -1,5 +1,6 @@
 import time
-from threading import Thread, RLock
+from queue import Queue
+from threading import Thread, RLock, current_thread
 from enum import StrEnum
 from typing import Callable, Literal
 from uuid import uuid1
@@ -70,8 +71,16 @@ def _one_reply_sent(self, socket: zmq.Socket, event_type: str, payload: dict, re
 
 
 def _callbacks_drained(self, result) -> bool:
-    """Contract: firing callbacks drains the pending event queues."""
+    """Contract: a handoff drains the pending event queues."""
     return not any(self._callback_events_to_process.values())
+
+
+def _off_registry_thread(self) -> bool:
+    """Contract: callbacks must never run on the registry thread."""
+    return current_thread() is not self
+
+
+_CALLBACK_STOP = object()
 
 UNSUPPORTED_MSG = {
     "event": EventType.UNSUPPORTED,
@@ -105,8 +114,13 @@ class DeviceRegistry(Thread):
     _stop_flag : bool
         Control flag to indicate whether the registry thread should stop.
     _callback_events_to_process : dict of str (Literal["added", "removed"]) to list of tuple
-        Dictionary containing lists of registered or removed devices to process
-        callbacks for.
+        Dictionary containing lists of registered or removed devices to hand off
+        to the callback worker.
+    _callback_queue : Queue
+        Events awaiting callback execution on the dedicated worker thread.
+    _callback_thread : Thread or None
+        Worker that executes callbacks off the registry thread, so a callback
+        can call ``register_to_registry`` without deadlocking the REP loop.
     """
     def __init__(self, context: zmq.Context, addr: str = "*", port: str = "5555"):
         super().__init__()
@@ -119,6 +133,8 @@ class DeviceRegistry(Thread):
         self._callback_events_to_process: dict[Literal["added", "removed"], list[tuple[str, str, str]]] = {
             "added": [], "removed": []
         }
+        self._callback_queue: Queue = Queue()
+        self._callback_thread: Thread | None = None
         self.devices: dict[str, tuple[str, str]] = {}  # name --> (device_type, addr)
         self.device_names: dict[str, str] = {}  # uuid --> name
         self.device_health_timeout: dict[str, int] = {} # uuid --> expiration time
@@ -134,12 +150,19 @@ class DeviceRegistry(Thread):
         """
         Run the registry service loop until :meth:`stop` is requested.
 
-        Each iteration prunes unhealthy devices, fires queued callbacks, and
-        handles at most one request. Any failure in a single iteration is
-        logged and skipped: the thread and its REP socket stay usable (L3).
-        If a reply is still pending when an exception occurs, a generic ACK is
-        sent so the peer cannot be left waiting on a desynchronized REQ/REP.
+        Each iteration prunes unhealthy devices, hands queued callbacks to a
+        dedicated worker, and handles at most one request. Callbacks must run
+        off this thread: a callback that spawns a client and registers it would
+        otherwise wait for a REGISTER_ACK only this loop can send (deadlock).
+        Any failure in a single iteration is logged and skipped: the thread
+        and its REP socket stay usable (L3). If a reply is still pending when
+        an exception occurs, a generic ACK is sent so the peer cannot be left
+        waiting on a desynchronized REQ/REP.
         """
+        self._callback_thread = Thread(
+            target=self._run_callbacks, name="DeviceRegistry.callbacks", daemon=True
+        )
+        self._callback_thread.start()
         with self.context.socket(zmq.REP) as socket:
             socket.setsockopt(zmq.LINGER, 0)
             socket.bind(f"tcp://{self.addr}:{self.port}")
@@ -148,7 +171,7 @@ class DeviceRegistry(Thread):
                 pending_reply = False
                 try:
                     self._prune_unhealthy_devices()
-                    self._fire_callbacks()
+                    self._enqueue_callbacks()
 
                     # Poll briefly so stop() does not block on an idle socket.
                     if socket.poll(100) == 0:
@@ -171,28 +194,45 @@ class DeviceRegistry(Thread):
                         except zmq.ZMQError:
                             logger.warning("Could not send error reply to a broken peer")
                         pending_reply = False
+        self._callback_queue.put(_CALLBACK_STOP)
+        if self._callback_thread is not None:
+            self._callback_thread.join(timeout=2)
         logger.info(f"Registry stopped on {self.addr}:{self.port}")
 
     @deal.ensure(_callbacks_drained)
-    def _fire_callbacks(self):
-        """Fire queued add/remove callbacks, isolating each failure (L3).
+    def _enqueue_callbacks(self):
+        """Hand queued add/remove events to the callback worker (L3).
 
-        A callback that raises is logged and skipped; the remaining callbacks
-        and the registry loop still run. The caller's obligation (e.g.
-        ``AppBridge``'s "must return immediately") remains with the callback.
+        The registry thread must not execute callbacks: one that registers a
+        device would send a REGISTER request to this same REP socket and wait
+        for the reply only this thread can produce. The worker executes them
+        in order, off the request path.
         """
-        for key, callbacks, label in (
-            ("removed", self._device_removed_callbacks, "REMOVE"),
-            ("added", self._new_device_callbacks, "ADDED"),
-        ):
-            for device_type, addr, name in self._callback_events_to_process[key]:
-                for callback in callbacks:
-                    try:
-                        callback(device_type, addr, name)
-                    except Exception as exc:
-                        logger.exception(f"{label} callback failed for {name}: {exc}")
-                logger.debug(f"Processed {label} callback for {device_type}, {addr}, {name}")
+        for key, label in (("removed", "REMOVE"), ("added", "ADDED")):
+            for event in self._callback_events_to_process[key]:
+                self._callback_queue.put((label, event))
             self._callback_events_to_process[key].clear()
+
+    @deal.pre(_off_registry_thread)
+    def _run_callbacks(self):
+        """Execute callbacks one at a time off the registry thread.
+
+        Each callback failure is logged and skipped so one bad subscriber
+        cannot starve the others. The ``_CALLBACK_STOP`` sentinel, queued when
+        :meth:`run` exits, ends the worker.
+        """
+        while True:
+            item = self._callback_queue.get()
+            if item is _CALLBACK_STOP:
+                break
+            label, (device_type, addr, name) = item
+            callbacks = self._device_removed_callbacks if label == "REMOVE" else self._new_device_callbacks
+            for callback in callbacks:
+                try:
+                    callback(device_type, addr, name)
+                except Exception as exc:
+                    logger.exception(f"{label} callback failed for {name}: {exc}")
+            logger.debug(f"Processed {label} callback for {device_type}, {addr}, {name}")
 
     @deal.ensure(_one_reply_sent)
     def _handle_event(self, socket: zmq.Socket, event_type: str, payload: dict) -> int:
@@ -285,7 +325,7 @@ class DeviceRegistry(Thread):
         - The method operates on the ``device_health_timeout`` attribute, which
           maps device UUIDs (as strings) to integer expiration timestamps.
         - Removal enqueues a ``removed`` callback event; callbacks themselves
-          are fired later by :meth:`_fire_callbacks`, off the request path.
+          are executed later by :meth:`_run_callbacks`, off the registry thread.
         - This method is intended for internal use; external callers should
           prefer higher‑level APIs.
 

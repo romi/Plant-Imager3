@@ -41,7 +41,7 @@ title: RPC device class diagram
 classDiagram
     note for RPCClient "Construction never contacts the server. deal contracts guard _ensure_ready and _exchange."
     note for RPCServer "PUB socket bound at construction. deal ensures one reply per request in _dispatch."
-    note for DeviceRegistry "loop survives any single request, callbacks isolated"
+    note for DeviceRegistry "loop survives any single request, callbacks run on a dedicated worker thread"
 
     RPCServer <|-- DeviceServer
     AbstractDevice <|-- DeviceServer
@@ -129,8 +129,11 @@ classDiagram
     class DeviceRegistry {
         +run()
         +stop()
+        -Queue _callback_queue
+        -Thread _callback_thread
         -_handle_event(socket, event_type, payload)
-        -_fire_callbacks()
+        -_enqueue_callbacks()
+        -_run_callbacks()
         -_prune_unhealthy_devices()
     }
     class AbstractDevice{
