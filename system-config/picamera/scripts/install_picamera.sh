@@ -79,7 +79,7 @@ systemctl is-active --quiet picamera-mqtt-agent.service && sudo systemctl stop p
 echo "installing dependencies"
 # Update apt and install required system packages
 sudo apt update
-sudo apt install git python3-zmq python3.11-dev ffmpeg libcap-dev python3-av python3-pil libturbojpeg0 libjpeg7 python3-libcamera python3-kms++ || exit 1
+sudo apt install git python3-zmq python3.11-dev ffmpeg libcap-dev python3-av python3-pil libturbojpeg0 libjpeg7 python3-libcamera python3-kms++ libopenblas0-pthread || exit 1
 
 # Create Python virtual environment if it doesn't exist
 # --system-site-packages allows access to system Python packages

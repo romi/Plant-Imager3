@@ -9,7 +9,7 @@ This package is meant to be installed on a raspberry-pi such as a raspberry-pi z
 
 Install the following packages
 ```shell
-sudo apt install libzmq python3-zmq python3.11-dev ffmpeg libcap-dev python3-av python3-pil libturbojpeg0 libjpeg7 python3-libcamera python3-kms++
+sudo apt install git python3-zmq python3.11-dev ffmpeg libcap-dev python3-av python3-pil libturbojpeg0 libjpeg7 python3-libcamera python3-kms++ libopenblas0-pthread
 ```
 
 ### 1. Creating a venv
